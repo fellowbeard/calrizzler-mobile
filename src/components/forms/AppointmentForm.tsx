@@ -26,6 +26,8 @@ import {
 } from "@/utils/dateFormatting";
 import { formatDuration } from "@/utils/durationFormatting";
 
+const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, index) => index);
+
 const FIELD_LABELS: Record<string, string> = {
   appointment_services: "Services",
   service: "Service",
@@ -151,6 +153,13 @@ export function AppointmentForm({
   ].join("-");
 
   const duration = Number(durationMinutes);
+  const durationHours = Math.floor(duration / 60);
+  const remainingMinutes = duration % 60;
+
+  const hourOptions = Array.from(
+    { length: Math.max(12, durationHours) + 1 },
+    (_, index) => index
+  );
 
   useEffect(() => {
     if (initialValues) return;
@@ -243,6 +252,17 @@ export function AppointmentForm({
     if (!hasManualDurationOverride) {
       const totalDuration = calculateServiceDuration(updatedServiceIds);
       setDurationMinutes(totalDuration > 0 ? String(totalDuration) : "");
+    }
+  }
+
+  function handleDurationChange(hours: number, minutes: number) {
+    const nextDuration = String(hours * 60 + minutes);
+
+    setDurationMinutes(nextDuration);
+    setHasManualDurationOverride(true);
+
+    if (!initialValues && nextDuration !== durationMinutes) {
+      setSelectedSlot("");
     }
   }
 
@@ -469,6 +489,7 @@ export function AppointmentForm({
 
         <View style={{ borderWidth: 1, borderRadius: 8 }}>
           <Picker
+            testID="appointment-resource-picker"
             selectedValue={resourceId}
             onValueChange={(value) => setResourceId(String(value))}
           >
@@ -538,21 +559,67 @@ export function AppointmentForm({
 
       <Text>Total Appointment Duration</Text>
 
-      <TextInput
-        placeholder="Total time in minutes"
-        value={durationMinutes}
-        onChangeText={(value) => {
-          setDurationMinutes(value.replace(/\D/g, ""));
-          setHasManualDurationOverride(true);
-        }}
-        keyboardType="number-pad"
-        inputMode="numeric"
-        style={{
-          borderWidth: 1,
-          padding: 12,
-          borderRadius: 8,
-        }}
-      />
+      <View style={{ flexDirection: "row", gap: 12 }}>
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text>Hours</Text>
+
+          <View
+            style={{
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: fieldErrors.duration_minutes?.length
+                ? "#DC2626"
+                : "#000000",
+            }}
+          >
+            <Picker
+              testID="appointment-duration-hours"
+              accessibilityLabel="Appointment duration hours"
+              selectedValue={durationHours}
+              enabled={!isSaving}
+              onValueChange={(value) =>
+                handleDurationChange(Number(value), remainingMinutes)
+              }
+            >
+              {hourOptions.map((hour) => (
+                <Picker.Item key={hour} label={String(hour)} value={hour} />
+              ))}
+            </Picker>
+          </View>
+        </View>
+
+        <View style={{ flex: 1, gap: 6 }}>
+          <Text>Minutes</Text>
+
+          <View
+            style={{
+              borderWidth: 1,
+              borderRadius: 8,
+              borderColor: fieldErrors.duration_minutes?.length
+                ? "#DC2626"
+                : "#000000",
+            }}
+          >
+            <Picker
+              testID="appointment-duration-minutes"
+              accessibilityLabel="Appointment duration minutes"
+              selectedValue={remainingMinutes}
+              enabled={!isSaving}
+              onValueChange={(value) =>
+                handleDurationChange(durationHours, Number(value))
+              }
+            >
+              {MINUTE_OPTIONS.map((minute) => (
+                <Picker.Item
+                  key={minute}
+                  label={String(minute)}
+                  value={minute}
+                />
+              ))}
+            </Picker>
+          </View>
+        </View>
+      </View>
 
       {durationMinutes !== "" && duration >= 0 ? (
         <Text>Total time: {formatDuration(duration)}</Text>
@@ -613,6 +680,7 @@ export function AppointmentForm({
           ) : (
             <View style={{ borderWidth: 1, borderRadius: 8 }}>
               <Picker
+                testID="appointment-time-picker"
                 selectedValue={selectedSlot}
                 onValueChange={(value) => setSelectedSlot(String(value))}
               >
