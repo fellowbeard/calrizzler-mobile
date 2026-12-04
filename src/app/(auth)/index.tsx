@@ -1,22 +1,25 @@
 import { useState } from "react";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { Button, Text, TextInput, View } from "react-native";
 
 import { apiFetch, errorMessage } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
+import { LoadingState } from "@/components/LoadingState";
 import type { LoginResponse } from "@/types/auth";
 
 export default function LoginScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
-  const { signIn } = useAuth();
+  const { token, isLoading, signIn } = useAuth();
 
   async function handleLogin() {
+    if (isLoggingIn) return;
+
     setError("");
-    setIsLoading(true);
+    setIsLoggingIn(true);
 
     try {
       const data = await apiFetch<LoginResponse>("/api/v1/login", {
@@ -29,13 +32,19 @@ export default function LoginScreen() {
       });
 
       await signIn(data.token);
-
-      router.replace("/dashboard");
     } catch (error) {
       setError(errorMessage(error, "Unable to log in."));
     } finally {
-      setIsLoading(false);
+      setIsLoggingIn(false);
     }
+  }
+
+  if (isLoading) {
+    return <LoadingState message="Checking login..." />;
+  }
+
+  if (token) {
+    return <Redirect href="/dashboard" />;
   }
 
   return (
@@ -50,8 +59,11 @@ export default function LoginScreen() {
       <Text style={{ fontSize: 32, fontWeight: "bold" }}>Calrizzler</Text>
 
       <TextInput
+        accessibilityLabel="Email"
         placeholder="Email"
         autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="email"
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
@@ -63,8 +75,10 @@ export default function LoginScreen() {
       />
 
       <TextInput
+        accessibilityLabel="Password"
         placeholder="Password"
         secureTextEntry
+        autoComplete="current-password"
         value={password}
         onChangeText={setPassword}
         style={{
@@ -74,17 +88,28 @@ export default function LoginScreen() {
         }}
       />
 
-      {error ? <Text style={{ color: "red" }}>{error}</Text> : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: "red" }}>
+          {error}
+        </Text>
+      ) : null}
 
       <Button
-        title={isLoading ? "Logging in..." : "Log In"}
+        title={isLoggingIn ? "Logging in..." : "Log In"}
         onPress={handleLogin}
-        disabled={isLoading}
+        disabled={isLoggingIn}
       />
 
       <Button
         title="Forgot Password?"
         onPress={() => router.push("/forgot-password")}
+        disabled={isLoggingIn}
+      />
+
+      <Button
+        title="Create an Account"
+        onPress={() => router.push("/register")}
+        disabled={isLoggingIn}
       />
     </View>
   );

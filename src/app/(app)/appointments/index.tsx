@@ -109,7 +109,7 @@ export default function AppointmentsScreen() {
                     : "None"}
                 </Text>
 
-                <Text>Resource: {item.resource?.name ?? "Unassigned"}</Text>
+                <Text>Space: {item.resource?.name ?? "Unassigned"}</Text>
 
                 <Text>Status: {item.status}</Text>
 

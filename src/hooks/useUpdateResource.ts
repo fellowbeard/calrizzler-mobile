@@ -14,7 +14,7 @@ export function useUpdateResource(id: string | string[] | undefined) {
 
   async function updateResource(values: UpdateResourceInput) {
     if (!id || Array.isArray(id)) {
-      setError("Invalid resource id.");
+      setError("Invalid space id.");
       return null;
     }
 
@@ -43,8 +43,8 @@ export function useUpdateResource(id: string | string[] | undefined) {
             nameErrors
               .map(({ message }) =>
                 message === "has already been taken"
-                  ? "A resource with this name already exists."
-                  : `Resource name ${message}.`
+                  ? "A space with this name already exists."
+                  : `Space name ${message}.`
               )
               .join(" ")
           );
@@ -53,7 +53,7 @@ export function useUpdateResource(id: string | string[] | undefined) {
         }
       } else {
         setError(
-          err instanceof Error ? err.message : "Could not update resource."
+          err instanceof Error ? err.message : "Could not update space."
         );
       }
 

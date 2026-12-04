@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -13,6 +13,8 @@ import { apiFetch, errorMessage } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
 import type { User } from "@/types/user";
 
+const MINIMUM_PASSWORD_LENGTH = 15;
+
 export default function SecurityScreen() {
   const { user } = useAuth();
 
@@ -23,8 +25,10 @@ export default function SecurityScreen() {
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const savingRef = useRef(false);
+
   async function changePassword() {
-    if (!user || isSaving) return;
+    if (!user || isSaving || savingRef.current) return;
 
     setError("");
 
@@ -33,11 +37,17 @@ export default function SecurityScreen() {
       return;
     }
 
+    if (newPassword.length < MINIMUM_PASSWORD_LENGTH) {
+      setError("Password must be at least 15 characters.");
+      return;
+    }
+
     if (newPassword !== passwordConfirmation) {
       setError("New password and confirmation do not match.");
       return;
     }
 
+    savingRef.current = true;
     setIsSaving(true);
 
     try {
@@ -58,10 +68,9 @@ export default function SecurityScreen() {
 
       Alert.alert("Success", "Your password has been updated.");
     } catch (requestError) {
-      console.error("Password update failed:", requestError);
-
-      setError(errorMessage(requestError));
+      setError(errorMessage(requestError, "Unable to update your password."));
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   }
@@ -81,36 +90,59 @@ export default function SecurityScreen() {
 
       <View style={{ gap: 6 }}>
         <Text>Current Password</Text>
+
         <TextInput
+          accessibilityLabel="Current Password"
           value={currentPassword}
-          onChangeText={setCurrentPassword}
+          onChangeText={(value) => {
+            setCurrentPassword(value);
+            setError("");
+          }}
           secureTextEntry
           autoCapitalize="none"
+          autoCorrect={false}
           autoComplete="current-password"
+          editable={!isSaving}
           style={inputStyle}
         />
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>New Password</Text>
+
         <TextInput
+          accessibilityLabel="New Password"
           value={newPassword}
-          onChangeText={setNewPassword}
+          onChangeText={(value) => {
+            setNewPassword(value);
+            setError("");
+          }}
           secureTextEntry
           autoCapitalize="none"
+          autoCorrect={false}
           autoComplete="new-password"
+          editable={!isSaving}
           style={inputStyle}
         />
+
+        <Text style={hintStyle}>Password must be at least 15 characters.</Text>
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Confirm New Password</Text>
+
         <TextInput
+          accessibilityLabel="Confirm New Password"
           value={passwordConfirmation}
-          onChangeText={setPasswordConfirmation}
+          onChangeText={(value) => {
+            setPasswordConfirmation(value);
+            setError("");
+          }}
           secureTextEntry
           autoCapitalize="none"
+          autoCorrect={false}
           autoComplete="new-password"
+          editable={!isSaving}
           style={inputStyle}
         />
       </View>
@@ -125,6 +157,11 @@ export default function SecurityScreen() {
         onPress={changePassword}
         disabled={isSaving}
         accessibilityRole="button"
+        accessibilityLabel={isSaving ? "Updating Password" : "Update Password"}
+        accessibilityState={{
+          disabled: isSaving,
+          busy: isSaving,
+        }}
         style={{
           backgroundColor: "#0D0D5B",
           padding: 16,
@@ -151,4 +188,9 @@ const inputStyle = {
   borderRadius: 8,
   padding: 12,
   fontSize: 16,
+};
+
+const hintStyle = {
+  fontSize: 12,
+  color: "#666",
 };
