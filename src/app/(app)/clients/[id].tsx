@@ -358,7 +358,7 @@ export default function ClientDetailScreen() {
                   <Text>Status: {appointment.status}</Text>
 
                   <Text>
-                    Resource: {appointment.resource?.name ?? "Unassigned"}
+                    Space: {appointment.resource?.name ?? "Unassigned"}
                   </Text>
 
                   <Text>

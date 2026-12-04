@@ -26,6 +26,23 @@ import {
 } from "@/utils/dateFormatting";
 import { formatDuration } from "@/utils/durationFormatting";
 
+const FIELD_LABELS: Record<string, string> = {
+  appointment_services: "Services",
+  service: "Service",
+  services: "Services",
+  service_ids: "Services",
+  client: "Client",
+  client_id: "Client",
+  resource: "Space",
+  resource_id: "Space",
+  scheduled_at: "Appointment time",
+  duration_minutes: "Duration",
+  duration_overridden: "Duration override",
+  price_at_booking: "Booking price",
+  status: "Status",
+  notes: "Notes",
+};
+
 export type AppointmentFormValues = {
   client_id: number | null;
   resource_id: number | null;
@@ -283,6 +300,48 @@ export function AppointmentForm({
   const availableServices = services.filter(
     (service) => !selectedServiceIds.includes(service.id)
   );
+  const inlineErrorFields = new Set([
+    "client",
+    "services",
+    "resource",
+    "scheduled_at",
+    "duration_minutes",
+  ]);
+
+  if (initialValues) {
+    inlineErrorFields.add("status");
+  }
+
+  const hasInlineErrors = Object.entries(fieldErrors).some(
+    ([field, errors]) =>
+      inlineErrorFields.has(field) &&
+      errors.some((detail) => Boolean(detail.message?.trim()))
+  );
+
+  const unhandledErrorMessages = [
+    ...new Set(
+      Object.entries(fieldErrors)
+        .filter(([field]) => !inlineErrorFields.has(field))
+        .flatMap(([field, errors]) =>
+          errors
+            .filter((detail) => Boolean(detail.message?.trim()))
+            .map((detail) => {
+              if (field === "base") {
+                return detail.message;
+              }
+
+              const label = FIELD_LABELS[field] || field.replaceAll("_", " ");
+
+              return `${label}: ${detail.message}`;
+            })
+        )
+    ),
+  ];
+
+  const showGeneralError =
+    Boolean(error) &&
+    (error !== "Validation failed." ||
+      (!hasInlineErrors && unhandledErrorMessages.length === 0));
 
   return (
     <ScrollView
@@ -406,14 +465,14 @@ export function AppointmentForm({
           resourceY.current = event.nativeEvent.layout.y;
         }}
       >
-        <Text>Resource</Text>
+        <Text>Space</Text>
 
         <View style={{ borderWidth: 1, borderRadius: 8 }}>
           <Picker
             selectedValue={resourceId}
             onValueChange={(value) => setResourceId(String(value))}
           >
-            <Picker.Item label="Select a resource" value="" />
+            <Picker.Item label="Select a space" value="" />
 
             {resources.map((resource) => (
               <Picker.Item
@@ -427,7 +486,7 @@ export function AppointmentForm({
 
         {fieldErrors.resource?.map((fieldError, index) => (
           <Text key={index} style={{ color: "red" }}>
-            Resource {fieldError.message}
+            Space {fieldError.message}
           </Text>
         ))}
       </View>
@@ -463,10 +522,8 @@ export function AppointmentForm({
           value={scheduledAt}
           mode={initialValues ? "datetime" : "date"}
           display={Platform.OS === "ios" ? "spinner" : "default"}
-          onChange={(event, selectedDate) => {
-            if (event.type === "set" && selectedDate) {
-              setScheduledAt(selectedDate);
-            }
+          onValueChange={(_event, selectedDate) => {
+            setScheduledAt(selectedDate);
           }}
         />
       </View>
@@ -546,7 +603,7 @@ export function AppointmentForm({
           <Text>Available Times</Text>
 
           {needsAvailabilityInputs ? (
-            <Text>Select a resource and services to see available times.</Text>
+            <Text>Select a space and services to see available times.</Text>
           ) : isLoadingSlots ? (
             <Text>Loading available times...</Text>
           ) : availabilityError ? (
@@ -603,10 +660,24 @@ export function AppointmentForm({
         }}
       />
 
-      {error &&
-      (error !== "Validation failed." ||
-        Object.keys(fieldErrors).length === 0) ? (
-        <Text>{error}</Text>
+      {unhandledErrorMessages.length > 0 ? (
+        <View style={{ gap: 6 }}>
+          {unhandledErrorMessages.map((message) => (
+            <Text
+              key={message}
+              accessibilityRole="alert"
+              style={{ color: "red" }}
+            >
+              {message}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+
+      {showGeneralError ? (
+        <Text accessibilityRole="alert" style={{ color: "red" }}>
+          {error}
+        </Text>
       ) : null}
 
       <Button

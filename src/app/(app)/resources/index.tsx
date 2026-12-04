@@ -18,7 +18,7 @@ export default function ResourcesScreen() {
   }
 
   if (isLoading) {
-    return <LoadingState message="Loading resources..." />;
+    return <LoadingState message="Loading spaces..." />;
   }
 
   return (
@@ -26,14 +26,14 @@ export default function ResourcesScreen() {
       {isOwner && (
         <View style={{ padding: 24, paddingBottom: 0 }}>
           <Button
-            title="New Resource"
+            title="New Space"
             onPress={() => router.push("/resources/new")}
           />
         </View>
       )}
 
       {resources.length === 0 ? (
-        <EmptyState message="No resources yet." />
+        <EmptyState message="No spaces yet." />
       ) : (
         <FlatList
           data={resources}
@@ -57,7 +57,7 @@ export default function ResourcesScreen() {
               <Pressable
                 onPress={() => router.push(`/resources/${item.id}`)}
                 accessibilityRole="button"
-                accessibilityLabel={`Open resource ${item.name}`}
+                accessibilityLabel={`Open space ${item.name}`}
                 style={{
                   padding: 16,
                   borderBottomWidth: 1,

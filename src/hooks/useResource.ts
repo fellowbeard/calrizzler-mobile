@@ -10,7 +10,7 @@ export function useResource(id: string | string[] | undefined) {
 
   useEffect(() => {
     if (!id || Array.isArray(id)) {
-      setError("Invalid resource.");
+      setError("Invalid space.");
       setIsLoading(false);
       return;
     }
@@ -21,7 +21,7 @@ export function useResource(id: string | string[] | undefined) {
         setError(
           error instanceof Error
             ? error.message
-            : "Unable to load resource."
+            : "Unable to load space."
         );
       })
       .finally(() => {

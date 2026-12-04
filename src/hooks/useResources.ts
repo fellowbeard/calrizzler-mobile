@@ -9,22 +9,33 @@ export function useResources() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(true);
 
+  const refreshResources = useCallback(async () => {
+    setError("");
+    setIsLoading(true);
+
+    try {
+      const data = await apiFetch<Resource[]>("/api/v1/resources");
+
+      setResources(data);
+    } catch (error) {
+      setError(
+        error instanceof Error ? error.message : "Unable to load spaces."
+      );
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
-      setIsLoading(true);
-
-      apiFetch<Resource[]>("/api/v1/resources")
-        .then(setResources)
-        .catch((error) => {
-          setError(
-            error instanceof Error ? error.message : "Unable to load resources."
-          );
-        })
-        .finally(() => {
-          setIsLoading(false);
-        });
-    }, [])
+      void refreshResources();
+    }, [refreshResources])
   );
 
-  return { resources, error, isLoading };
+  return {
+    resources,
+    error,
+    isLoading,
+    refreshResources,
+  };
 }

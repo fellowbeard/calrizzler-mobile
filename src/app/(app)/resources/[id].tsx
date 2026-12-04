@@ -15,11 +15,11 @@ export default function ResourceDetailScreen() {
   }
 
   if (isLoading) {
-    return <LoadingState message="Loading resource..." />;
+    return <LoadingState message="Loading space..." />;
   }
 
   if (!resource) {
-    return <EmptyState message="Resource not found." />;
+    return <EmptyState message="Space not found." />;
   }
 
   return (
@@ -27,7 +27,7 @@ export default function ResourceDetailScreen() {
       <Text style={{ fontSize: 28 }}>{resource.name}</Text>
 
       <Link href={`/resources/${resource.id}/edit`} asChild>
-        <Button title="Edit Resource" />
+        <Button title="Edit Space" />
       </Link>
     </ScrollView>
   );

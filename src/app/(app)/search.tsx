@@ -255,20 +255,17 @@ export default function SearchScreen() {
             value={pendingDate}
             mode="date"
             display={Platform.OS === "ios" ? "spinner" : "default"}
-            onChange={(event, selected) => {
+            onValueChange={(_event, selected) => {
               if (Platform.OS === "android") {
                 setShowDatePicker(false);
-
-                if (event.type === "set" && selected) {
-                  updateDate(formatLocalDate(selected));
-                }
-
+                updateDate(formatLocalDate(selected));
                 return;
               }
 
-              if (selected) {
-                setPendingDate(selected);
-              }
+              setPendingDate(selected);
+            }}
+            onDismiss={() => {
+              setShowDatePicker(false);
             }}
           />
 
