@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Redirect, router } from "expo-router";
 import { Button, Text, TextInput, View } from "react-native";
 
@@ -13,12 +13,26 @@ export default function LoginScreen() {
   const [error, setError] = useState("");
   const [isLoggingIn, setIsLoggingIn] = useState(false);
 
+  const loggingInRef = useRef(false);
+
   const { token, isLoading, signIn } = useAuth();
 
   async function handleLogin() {
-    if (isLoggingIn) return;
+    if (loggingInRef.current) return;
 
     setError("");
+
+    if (!email.trim()) {
+      setError("Please enter your email address.");
+      return;
+    }
+
+    if (!password) {
+      setError("Please enter your password.");
+      return;
+    }
+
+    loggingInRef.current = true;
     setIsLoggingIn(true);
 
     try {
@@ -26,7 +40,7 @@ export default function LoginScreen() {
         method: "POST",
         auth: false,
         body: JSON.stringify({
-          email,
+          email: email.trim(),
           password,
         }),
       });
@@ -35,6 +49,7 @@ export default function LoginScreen() {
     } catch (error) {
       setError(errorMessage(error, "Unable to log in."));
     } finally {
+      loggingInRef.current = false;
       setIsLoggingIn(false);
     }
   }
@@ -67,25 +82,21 @@ export default function LoginScreen() {
         keyboardType="email-address"
         value={email}
         onChangeText={setEmail}
-        style={{
-          borderWidth: 1,
-          padding: 12,
-          borderRadius: 8,
-        }}
+        editable={!isLoggingIn}
+        style={inputStyle}
       />
 
       <TextInput
         accessibilityLabel="Password"
         placeholder="Password"
         secureTextEntry
+        autoCapitalize="none"
+        autoCorrect={false}
         autoComplete="current-password"
         value={password}
         onChangeText={setPassword}
-        style={{
-          borderWidth: 1,
-          padding: 12,
-          borderRadius: 8,
-        }}
+        editable={!isLoggingIn}
+        style={inputStyle}
       />
 
       {error ? (
@@ -114,3 +125,9 @@ export default function LoginScreen() {
     </View>
   );
 }
+
+const inputStyle = {
+  borderWidth: 1,
+  padding: 12,
+  borderRadius: 8,
+};

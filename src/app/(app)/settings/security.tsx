@@ -1,7 +1,6 @@
 import { useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   Text,
@@ -24,16 +23,22 @@ export default function SecurityScreen() {
 
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
 
   const savingRef = useRef(false);
 
-  async function changePassword() {
-    if (!user || isSaving || savingRef.current) return;
-
+  function clearFeedback() {
     setError("");
+    setSuccessMessage("");
+  }
 
-    if (!currentPassword || !newPassword || !passwordConfirmation) {
-      setError("All password fields are required.");
+  async function changePassword() {
+    if (!user || savingRef.current) return;
+
+    clearFeedback();
+
+    if (!currentPassword) {
+      setError("Enter your current password.");
       return;
     }
 
@@ -43,7 +48,7 @@ export default function SecurityScreen() {
     }
 
     if (newPassword !== passwordConfirmation) {
-      setError("New password and confirmation do not match.");
+      setError("Passwords do not match.");
       return;
     }
 
@@ -66,13 +71,21 @@ export default function SecurityScreen() {
       setNewPassword("");
       setPasswordConfirmation("");
 
-      Alert.alert("Success", "Your password has been updated.");
+      setSuccessMessage("Password updated successfully.");
     } catch (requestError) {
       setError(errorMessage(requestError, "Unable to update your password."));
     } finally {
       savingRef.current = false;
       setIsSaving(false);
     }
+  }
+
+  if (!user) {
+    return (
+      <View style={{ padding: 24 }}>
+        <Text>Please log in first.</Text>
+      </View>
+    );
   }
 
   return (
@@ -96,7 +109,7 @@ export default function SecurityScreen() {
           value={currentPassword}
           onChangeText={(value) => {
             setCurrentPassword(value);
-            setError("");
+            clearFeedback();
           }}
           secureTextEntry
           autoCapitalize="none"
@@ -115,7 +128,7 @@ export default function SecurityScreen() {
           value={newPassword}
           onChangeText={(value) => {
             setNewPassword(value);
-            setError("");
+            clearFeedback();
           }}
           secureTextEntry
           autoCapitalize="none"
@@ -136,7 +149,7 @@ export default function SecurityScreen() {
           value={passwordConfirmation}
           onChangeText={(value) => {
             setPasswordConfirmation(value);
-            setError("");
+            clearFeedback();
           }}
           secureTextEntry
           autoCapitalize="none"
@@ -150,6 +163,12 @@ export default function SecurityScreen() {
       {error ? (
         <Text style={{ color: "red" }} accessibilityRole="alert">
           {error}
+        </Text>
+      ) : null}
+
+      {successMessage ? (
+        <Text style={{ color: "#1A4040" }} accessibilityRole="alert">
+          {successMessage}
         </Text>
       ) : null}
 

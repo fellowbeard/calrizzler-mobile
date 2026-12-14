@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { Button, Text, View } from "react-native";
 
-import { apiFetch, errorMessage } from "@/api/client";
+import { ApiError, apiFetch, errorMessage } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
 import { ValidatedEmailInput } from "@/components/ValidatedEmailInput";
 import { isValidEmail } from "@/utils/formValidation";
@@ -32,7 +32,7 @@ export function InviteStaffForm({
   const isBusy = isSending || isAdvancing;
 
   function handleEmailChange(value: string) {
-    if (isBusy) return;
+    if (isBusy || sendingRef.current) return;
 
     setEmail(value);
     setInviteError("");
@@ -74,7 +74,7 @@ export function InviteStaffForm({
       setSentCount((previous) => previous + 1);
       setInviteSuccessMessage(`Invitation sent to ${normalizedEmail}.`);
     } catch (requestError) {
-      setInviteError(errorMessage(requestError));
+      setInviteError(invitationErrorMessage(requestError));
     } finally {
       sendingRef.current = false;
       setIsSending(false);
@@ -103,7 +103,11 @@ export function InviteStaffForm({
     <View style={{ gap: 12 }}>
       <Text style={{ fontSize: 18, fontWeight: "600" }}>Invite Staff</Text>
 
-      <ValidatedEmailInput value={email} onChangeText={handleEmailChange} />
+      <ValidatedEmailInput
+        value={email}
+        onChangeText={handleEmailChange}
+        editable={!isBusy}
+      />
 
       {inviteError ? (
         <Text accessibilityRole="alert" style={{ color: "red" }}>
@@ -112,7 +116,9 @@ export function InviteStaffForm({
       ) : null}
 
       {inviteSuccessMessage ? (
-        <Text style={{ color: "#1A4040" }}>{inviteSuccessMessage}</Text>
+        <Text accessibilityRole="alert" style={{ color: "#1A4040" }}>
+          {inviteSuccessMessage}
+        </Text>
       ) : null}
 
       <Button
@@ -161,4 +167,26 @@ export function InviteStaffForm({
       )}
     </View>
   );
+}
+
+function invitationErrorMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    const emailErrors = error.details?.email ?? [];
+
+    if (
+      emailErrors.some(
+        (detail) => detail.message === "already has a pending invitation"
+      )
+    ) {
+      return "This email address already has a pending invitation.";
+    }
+
+    if (
+      emailErrors.some((detail) => detail.message === "has already been taken")
+    ) {
+      return "An account already exists for this email address.";
+    }
+  }
+
+  return errorMessage(error, "Unable to send the invitation.");
 }

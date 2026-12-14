@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -35,56 +35,84 @@ export default function ProfileScreen() {
   const [avatarPreview, setAvatarPreview] = useState(user?.avatar_url ?? null);
 
   const [isSaving, setIsSaving] = useState(false);
+  const [isPickingAvatar, setIsPickingAvatar] = useState(false);
   const [error, setError] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+
+  const savingRef = useRef(false);
+  const pickingAvatarRef = useRef(false);
+
+  const isBusy = isSaving || isPickingAvatar;
+
+  function clearFeedback() {
+    setError("");
+    setSuccessMessage("");
+  }
 
   async function pickAvatar() {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (savingRef.current || pickingAvatarRef.current) return;
 
-    if (!permission.granted) {
-      Alert.alert(
-        "Permission required",
-        "Please allow access to your photos to select an avatar."
-      );
-      return;
+    pickingAvatarRef.current = true;
+    setIsPickingAvatar(true);
+    clearFeedback();
+
+    try {
+      const permission =
+        await ImagePicker.requestMediaLibraryPermissionsAsync();
+
+      if (!permission.granted) {
+        Alert.alert(
+          "Permission required",
+          "Please allow access to your photos to select an avatar."
+        );
+        return;
+      }
+
+      const result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ["images"],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.8,
+      });
+
+      if (result.canceled || !result.assets.length) return;
+
+      const image = result.assets[0];
+      const mimeType = image.mimeType ?? "image/jpeg";
+
+      if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
+        Alert.alert("Unsupported image", "Choose a JPEG, PNG, or WebP image.");
+        return;
+      }
+
+      if (image.fileSize && image.fileSize > 5 * 1024 * 1024) {
+        Alert.alert("Image too large", "Choose an image smaller than 5 MB.");
+        return;
+      }
+
+      setAvatar({
+        uri: image.uri,
+        name: image.fileName ?? `avatar.${mimeType.split("/")[1]}`,
+        type: mimeType,
+      });
+
+      setAvatarPreview(image.uri);
+    } catch (requestError) {
+      setError(errorMessage(requestError, "Unable to select a profile photo."));
+    } finally {
+      pickingAvatarRef.current = false;
+      setIsPickingAvatar(false);
     }
-
-    const result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images"],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.8,
-    });
-
-    if (result.canceled || !result.assets.length) return;
-
-    const image = result.assets[0];
-
-    const mimeType = image.mimeType ?? "image/jpeg";
-
-    if (!["image/jpeg", "image/png", "image/webp"].includes(mimeType)) {
-      Alert.alert("Unsupported image", "Choose a JPEG, PNG, or WebP image.");
-      return;
-    }
-
-    if (image.fileSize && image.fileSize > 5 * 1024 * 1024) {
-      Alert.alert("Image too large", "Choose an image smaller than 5 MB.");
-      return;
-    }
-
-    setAvatar({
-      uri: image.uri,
-      name: image.fileName ?? `avatar.${mimeType.split("/")[1]}`,
-      type: mimeType,
-    });
-
-    setAvatarPreview(image.uri);
   }
 
   async function saveProfile() {
-    if (!user || isSaving) return;
+    if (!user || savingRef.current || pickingAvatarRef.current) {
+      return;
+    }
 
+    savingRef.current = true;
     setIsSaving(true);
-    setError("");
+    clearFeedback();
 
     try {
       const formData = new FormData();
@@ -101,23 +129,36 @@ export default function ProfileScreen() {
         formData.append("user[avatar]", file);
       }
 
-      await apiFetch<User>(`/api/v1/users/${user.id}`, {
+      const updatedUser = await apiFetch<User>(`/api/v1/users/${user.id}`, {
         method: "PATCH",
         body: formData,
       });
 
-      await refreshUser();
+      setFirstName(updatedUser.first_name ?? "");
+      setLastName(updatedUser.last_name ?? "");
+      setEmail(updatedUser.email ?? "");
+      setPhone(updatedUser.phone ?? "");
+      setBio(updatedUser.bio ?? "");
+      setAvatarPreview(updatedUser.avatar_url ?? null);
       setAvatar(null);
 
-      Alert.alert("Success", "Your profile has been updated.");
-    } catch (requestError) {
-      console.error("Profile save failed:", requestError);
+      setSuccessMessage("Profile updated successfully.");
 
-      setError(errorMessage(requestError));
+      try {
+        await refreshUser();
+      } catch {
+        setError(
+          "Your profile was saved, but we could not refresh your session information. Reopen the app to refresh it."
+        );
+      }
+    } catch (requestError) {
+      setError(errorMessage(requestError, "Unable to update your profile."));
     } finally {
+      savingRef.current = false;
       setIsSaving(false);
     }
   }
+
   if (!user) {
     return (
       <View style={{ padding: 24 }}>
@@ -140,6 +181,7 @@ export default function ProfileScreen() {
       <View style={{ alignItems: "center", gap: 12 }}>
         {avatarPreview ? (
           <Image
+            accessibilityLabel="Profile Photo"
             source={{ uri: avatarPreview }}
             style={{
               width: 110,
@@ -164,68 +206,109 @@ export default function ProfileScreen() {
 
         <Pressable
           onPress={pickAvatar}
+          disabled={isBusy}
           accessibilityRole="button"
+          accessibilityState={{
+            disabled: isBusy,
+            busy: isPickingAvatar,
+          }}
           style={{
             padding: 12,
             borderWidth: 1,
             borderRadius: 8,
+            opacity: isBusy ? 0.6 : 1,
           }}
         >
-          <Text>Choose Profile Photo</Text>
+          <Text>
+            {isPickingAvatar ? "Selecting Photo..." : "Choose Profile Photo"}
+          </Text>
         </Pressable>
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>First Name</Text>
+
         <TextInput
+          accessibilityLabel="First Name"
           value={firstName}
-          onChangeText={setFirstName}
+          onChangeText={(value) => {
+            setFirstName(value);
+            clearFeedback();
+          }}
           autoCapitalize="words"
+          autoComplete="given-name"
+          editable={!isBusy}
           style={inputStyle}
         />
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Last Name</Text>
+
         <TextInput
+          accessibilityLabel="Last Name"
           value={lastName}
-          onChangeText={setLastName}
+          onChangeText={(value) => {
+            setLastName(value);
+            clearFeedback();
+          }}
           autoCapitalize="words"
+          autoComplete="family-name"
+          editable={!isBusy}
           style={inputStyle}
         />
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Email</Text>
+
         <TextInput
+          accessibilityLabel="Email"
           value={email}
-          onChangeText={setEmail}
+          onChangeText={(value) => {
+            setEmail(value);
+            clearFeedback();
+          }}
           keyboardType="email-address"
           autoCapitalize="none"
+          autoCorrect={false}
           autoComplete="email"
+          editable={!isBusy}
           style={inputStyle}
         />
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Phone</Text>
+
         <TextInput
+          accessibilityLabel="Phone"
           value={phone}
-          onChangeText={setPhone}
+          onChangeText={(value) => {
+            setPhone(value);
+            clearFeedback();
+          }}
           keyboardType="phone-pad"
           autoComplete="tel"
+          editable={!isBusy}
           style={inputStyle}
         />
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Bio</Text>
+
         <TextInput
+          accessibilityLabel="Bio"
           value={bio}
-          onChangeText={setBio}
+          onChangeText={(value) => {
+            setBio(value);
+            clearFeedback();
+          }}
           multiline
           numberOfLines={4}
           textAlignVertical="top"
+          editable={!isBusy}
           style={[inputStyle, { minHeight: 100 }]}
         />
       </View>
@@ -236,16 +319,27 @@ export default function ProfileScreen() {
         </Text>
       ) : null}
 
+      {successMessage ? (
+        <Text style={{ color: "#1A4040" }} accessibilityRole="alert">
+          {successMessage}
+        </Text>
+      ) : null}
+
       <Pressable
         onPress={saveProfile}
-        disabled={isSaving}
+        disabled={isBusy}
         accessibilityRole="button"
+        accessibilityLabel={isSaving ? "Saving Profile" : "Save Profile"}
+        accessibilityState={{
+          disabled: isBusy,
+          busy: isSaving,
+        }}
         style={{
           backgroundColor: "#0D0D5B",
           padding: 16,
           borderRadius: 8,
           alignItems: "center",
-          opacity: isSaving ? 0.6 : 1,
+          opacity: isBusy ? 0.6 : 1,
         }}
       >
         {isSaving ? (
