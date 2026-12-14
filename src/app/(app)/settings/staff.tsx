@@ -4,7 +4,7 @@ import { Picker } from "@react-native-picker/picker";
 
 import { apiFetch, errorMessage } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
-import { ValidatedEmailInput } from "@/components/ValidatedEmailInput";
+import { InviteStaffForm } from "@/components/settings/InviteStaffForm";
 
 type StaffUser = {
   id: number;
@@ -17,11 +17,6 @@ type StaffUser = {
 
 export default function StaffManagementScreen() {
   const { user } = useAuth();
-
-  const [email, setEmail] = useState("");
-  const [inviteError, setInviteError] = useState("");
-  const [inviteSuccessMessage, setInviteSuccessMessage] = useState("");
-  const [isSending, setIsSending] = useState(false);
 
   const [users, setUsers] = useState<StaffUser[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -58,33 +53,6 @@ export default function StaffManagementScreen() {
       active = false;
     };
   }, [user?.role]);
-
-  async function handleInvite() {
-    if (user?.role !== "owner" || isSending) return;
-
-    setInviteError("");
-    setInviteSuccessMessage("");
-    setIsSending(true);
-
-    try {
-      await apiFetch("/api/v1/user_invitations", {
-        method: "POST",
-        body: JSON.stringify({
-          invitation: {
-            email,
-            role: "staff",
-          },
-        }),
-      });
-
-      setEmail("");
-      setInviteSuccessMessage("Invitation sent.");
-    } catch (requestError) {
-      setInviteError(errorMessage(requestError));
-    } finally {
-      setIsSending(false);
-    }
-  }
 
   async function handleRoleChange(
     staffUser: StaffUser,
@@ -144,6 +112,7 @@ export default function StaffManagementScreen() {
           },
         ]
       );
+
       return;
     }
 
@@ -256,26 +225,11 @@ export default function StaffManagementScreen() {
         padding: 24,
         gap: 24,
       }}
+      keyboardShouldPersistTaps="handled"
     >
       <Text style={{ fontSize: 24, fontWeight: "bold" }}>Staff Management</Text>
 
-      <View style={{ gap: 12 }}>
-        <Text style={{ fontSize: 18, fontWeight: "600" }}>Invite Staff</Text>
-
-        <ValidatedEmailInput value={email} onChangeText={setEmail} />
-
-        {inviteError ? (
-          <Text style={{ color: "red" }}>{inviteError}</Text>
-        ) : null}
-
-        {inviteSuccessMessage ? <Text>{inviteSuccessMessage}</Text> : null}
-
-        <Button
-          title={isSending ? "Sending..." : "Send Invitation"}
-          onPress={handleInvite}
-          disabled={isSending || !email.trim()}
-        />
-      </View>
+      <InviteStaffForm />
 
       <View style={{ gap: 16 }}>
         <Text style={{ fontSize: 18, fontWeight: "600" }}>Current Staff</Text>
@@ -293,6 +247,7 @@ export default function StaffManagementScreen() {
         {!isLoading &&
           users.map((staffUser) => {
             const isSelf = staffUser.id === user.id;
+
             const canManage =
               !isSelf && staffUser.active && savingUserId === null;
 
@@ -313,7 +268,14 @@ export default function StaffManagementScreen() {
                   gap: 10,
                 }}
               >
-                <Text style={{ fontWeight: "600", fontSize: 16 }}>{name}</Text>
+                <Text
+                  style={{
+                    fontWeight: "600",
+                    fontSize: 16,
+                  }}
+                >
+                  {name}
+                </Text>
 
                 <Text>{staffUser.email}</Text>
 
@@ -341,7 +303,9 @@ export default function StaffManagementScreen() {
                       }
                     >
                       <Picker.Item label="Owner" value="owner" />
+
                       <Picker.Item label="Staff" value="staff" />
+
                       {staffUser.role === "read_only" && (
                         <Picker.Item
                           label="Read Only (Development)"
@@ -365,7 +329,12 @@ export default function StaffManagementScreen() {
                 {isSelf ? <Text>Your account</Text> : null}
 
                 {!staffUser.active && (
-                  <Text style={{ color: "#555555", fontStyle: "italic" }}>
+                  <Text
+                    style={{
+                      color: "#555555",
+                      fontStyle: "italic",
+                    }}
+                  >
                     This user no longer has access to the account.
                   </Text>
                 )}

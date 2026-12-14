@@ -325,7 +325,7 @@ export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
                   )}
 
                   <Text style={styles.appointmentDetail}>
-                    Resource: {appointment.resource_name ?? "Unassigned"}
+                    Space: {appointment.resource_name ?? "Unassigned"}
                   </Text>
 
                   <Text style={styles.appointmentDetail}>

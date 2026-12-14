@@ -39,7 +39,7 @@ const drawerRoutes = [
   },
   {
     name: "resources",
-    title: "Resources",
+    title: "Spaces",
     path: "/resources",
   },
   {

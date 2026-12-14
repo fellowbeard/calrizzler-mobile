@@ -34,8 +34,8 @@ export function useCreateResource() {
                   typeof entry === "string" ? entry : entry.message;
 
                 return message === "has already been taken"
-                  ? "A resource with this name already exists."
-                  : `Resource name ${message}.`;
+                  ? "A space with this name already exists."
+                  : `Space name ${message}.`;
               })
               .join(" ")
           );
@@ -44,7 +44,7 @@ export function useCreateResource() {
         }
       } else {
         setError(
-          error instanceof Error ? error.message : "Unable to create resource."
+          error instanceof Error ? error.message : "Unable to create space."
         );
       }
 

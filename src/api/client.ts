@@ -16,12 +16,14 @@ export class ApiError extends Error {
   status: number;
   code: string;
   details?: ValidationDetails;
+  retryAfterSeconds: number | null;
 
   constructor(
     status: number,
     code: string,
     message: string,
-    details?: ValidationDetails
+    details?: ValidationDetails,
+    retryAfterSeconds: number | null = null
   ) {
     super(message);
 
@@ -29,6 +31,7 @@ export class ApiError extends Error {
     this.status = status;
     this.code = code;
     this.details = details;
+    this.retryAfterSeconds = retryAfterSeconds;
   }
 }
 
@@ -37,11 +40,15 @@ type ApiOptions = RequestInit & {
 };
 
 type ApiErrorResponse = {
-  error?: {
-    code?: string;
-    message?: string;
-    details?: Record<string, (string | ValidationErrorDetail)[]>;
-  };
+  error?:
+    | string
+    | {
+        code?: string;
+        message?: string;
+        details?: unknown;
+      };
+  message?: string;
+  retry_after_seconds?: number | string | null;
 };
 
 export async function apiFetch<T = unknown>(
@@ -78,36 +85,100 @@ export async function apiFetch<T = unknown>(
   return data as T;
 }
 
+// Supports both structured Rails errors and flat Rack::Attack errors.
 function buildApiError(
   response: Response,
   data: ApiErrorResponse | null
 ): ApiError {
+  const error = data?.error;
+
+  const structuredError =
+    error !== null && typeof error === "object" ? error : undefined;
+
+  const code =
+    structuredError?.code ||
+    (typeof error === "string" ? error : undefined) ||
+    (response.status === 429 ? "too_many_requests" : "request_failed");
+
+  const message =
+    structuredError?.message ||
+    data?.message ||
+    (response.status === 429
+      ? "Too many requests. Please try again later."
+      : response.statusText || "Request failed.");
+
+  const retryAfter =
+    data?.retry_after_seconds ?? response.headers.get("Retry-After");
+
+  const retryAfterSeconds = normalizeRetryAfter(retryAfter);
+
   return new ApiError(
     response.status,
-    data?.error?.code ?? "request_failed",
-    data?.error?.message ?? response.statusText ?? "Request failed.",
-    normalizeValidationDetails(data?.error?.details)
+    code,
+    message,
+    normalizeValidationDetails(structuredError?.details),
+    retryAfterSeconds
   );
+}
+
+function normalizeRetryAfter(value: unknown): number | null {
+  if (typeof value !== "number" && typeof value !== "string") {
+    return null;
+  }
+
+  if (typeof value === "string" && !value.trim()) {
+    return null;
+  }
+
+  const seconds = Number(value);
+
+  return Number.isFinite(seconds) && seconds >= 0 ? seconds : null;
 }
 
 function normalizeValidationDetails(
-  details: Record<string, (string | ValidationErrorDetail)[]> | undefined
+  details: unknown
 ): ValidationDetails | undefined {
-  if (!details) return undefined;
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return undefined;
+  }
 
   return Object.fromEntries(
-    Object.entries(details).map(([field, errors]) => [
-      field,
-      errors.map((error) =>
-        typeof error === "string" ? { type: "invalid", message: error } : error
-      ),
-    ])
+    Object.entries(details).map(([field, entries]) => {
+      const errors = Array.isArray(entries) ? entries : [entries];
+
+      return [
+        field,
+        errors.map((error): ValidationErrorDetail => {
+          if (
+            error &&
+            typeof error === "object" &&
+            typeof error.message === "string"
+          ) {
+            return {
+              type:
+                typeof error.type === "string" && error.type
+                  ? error.type
+                  : "invalid",
+              message: error.message,
+            };
+          }
+
+          return {
+            type: "invalid",
+            message: String(error),
+          };
+        }),
+      ];
+    })
   );
 }
 
-// A user-facing message for any thrown error. For validation failures this
-// joins the field messages, e.g. "Password is too short (minimum is 8 characters)".
-export function errorMessage(error: unknown, fallback = "Something went wrong.") {
+// A user-facing message for any thrown error.
+// For validation failures, joins the individual field messages.
+export function errorMessage(
+  error: unknown,
+  fallback = "Something went wrong."
+) {
   if (error instanceof ApiError) {
     const fieldMessages = Object.values(error.details ?? {})
       .flat()

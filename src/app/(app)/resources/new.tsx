@@ -26,10 +26,10 @@ export default function NewResourceScreen() {
 
   return (
     <View style={{ padding: 24, gap: 12 }}>
-      <Text style={{ fontSize: 28 }}>New Resource</Text>
+      <Text style={{ fontSize: 28 }}>New Space</Text>
 
       <TextInput
-        placeholder="Resource name"
+        placeholder="Space name"
         value={name}
         onChangeText={setName}
         style={{ borderWidth: 1, padding: 12, borderRadius: 8 }}
@@ -38,7 +38,7 @@ export default function NewResourceScreen() {
       {error ? <Text>{error}</Text> : null}
 
       <Button
-        title={isSaving ? "Saving..." : "Create Resource"}
+        title={isSaving ? "Saving..." : "Create Space"}
         onPress={handleSubmit}
         disabled={isSaving}
       />

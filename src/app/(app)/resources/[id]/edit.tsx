@@ -24,16 +24,16 @@ export default function EditResourceScreen() {
   }
 
   if (isLoading) {
-    return <LoadingState message="Loading resource..." />;
+    return <LoadingState message="Loading space..." />;
   }
 
   if (!resource) {
-    return <EmptyState message="Resource not found." />;
+    return <EmptyState message="Space not found." />;
   }
 
   return (
     <View style={{ padding: 24, gap: 12 }}>
-      <Text style={{ fontSize: 28 }}>Edit Resource</Text>
+      <Text style={{ fontSize: 28 }}>Edit Space</Text>
 
       <ResourceForm
         initialValues={resource}

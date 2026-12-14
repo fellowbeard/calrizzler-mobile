@@ -7,6 +7,7 @@ type ValidatedEmailInputProps = {
   onChangeText: (value: string) => void;
   label?: string;
   placeholder?: string;
+  editable?: boolean;
 };
 
 export function ValidatedEmailInput({
@@ -14,6 +15,7 @@ export function ValidatedEmailInput({
   onChangeText,
   label = "Email",
   placeholder = "Email",
+  editable = true,
 }: ValidatedEmailInputProps) {
   const hasValue = value.trim().length > 0;
   const isInvalid = hasValue && !isValidEmail(value);
@@ -23,12 +25,15 @@ export function ValidatedEmailInput({
       <Text>{label}</Text>
 
       <TextInput
+        accessibilityLabel={label}
         value={value}
         onChangeText={onChangeText}
         placeholder={placeholder}
         autoCapitalize="none"
         autoCorrect={false}
+        autoComplete="email"
         keyboardType="email-address"
+        editable={editable}
         style={{
           borderWidth: 1,
           borderColor: isInvalid ? "red" : "#999",

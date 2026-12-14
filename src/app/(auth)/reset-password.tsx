@@ -1,28 +1,51 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { router, useLocalSearchParams } from "expo-router";
 import { Button, Text, TextInput, View } from "react-native";
 
-import { apiFetch } from "@/api/client";
+import { ApiError, apiFetch, errorMessage } from "@/api/client";
+
+const MINIMUM_PASSWORD_LENGTH = 15;
 
 export default function ResetPasswordScreen() {
-  const { token } = useLocalSearchParams<{ token?: string }>();
+  const { token: tokenParam } = useLocalSearchParams<{
+    token?: string | string[];
+  }>();
 
+  const token =
+    typeof tokenParam === "string" && tokenParam.trim() ? tokenParam : null;
+
+  return <ResetPasswordForm key={token ?? "missing-token"} token={token} />;
+}
+
+type ResetPasswordFormProps = {
+  token: string | null;
+};
+
+function ResetPasswordForm({ token }: ResetPasswordFormProps) {
   const [password, setPassword] = useState("");
   const [passwordConfirmation, setPasswordConfirmation] = useState("");
   const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [isComplete, setIsComplete] = useState(false);
+  const [isInvalidToken, setIsInvalidToken] = useState(false);
+
+  const savingRef = useRef(false);
 
   async function handleResetPassword() {
-    setError("");
-
-    if (!token) {
-      setError("Invalid or missing password reset link.");
+    if (savingRef.current || !token || isComplete || isInvalidToken) {
       return;
     }
 
+    setError("");
+
     if (!password || !passwordConfirmation) {
       setError("Please enter and confirm your new password.");
+      return;
+    }
+
+    if (password.length < MINIMUM_PASSWORD_LENGTH) {
+      setError("Password must be at least 15 characters.");
       return;
     }
 
@@ -31,44 +54,52 @@ export default function ResetPasswordScreen() {
       return;
     }
 
+    savingRef.current = true;
     setIsLoading(true);
 
     try {
-      await apiFetch<{ message: string }>("/api/v1/password_resets/confirm", {
-        method: "POST",
-        auth: false,
-        body: JSON.stringify({
-          token,
-          password,
-          password_confirmation: passwordConfirmation,
-        }),
-      });
-
-      setIsComplete(true);
-    } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to reset your password."
+      const response = await apiFetch<{ message: string }>(
+        "/api/v1/password_resets/confirm",
+        {
+          method: "POST",
+          auth: false,
+          body: JSON.stringify({
+            token,
+            password,
+            password_confirmation: passwordConfirmation,
+          }),
+        }
       );
+
+      setPassword("");
+      setPasswordConfirmation("");
+      setMessage(
+        response.message || "Your password has been reset successfully."
+      );
+      setIsComplete(true);
+    } catch (requestError) {
+      if (
+        requestError instanceof ApiError &&
+        requestError.code === "invalid_token"
+      ) {
+        setIsInvalidToken(true);
+        setPassword("");
+        setPasswordConfirmation("");
+      }
+
+      setError(errorMessage(requestError, "Unable to reset your password."));
     } finally {
+      savingRef.current = false;
       setIsLoading(false);
     }
   }
 
   if (isComplete) {
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          padding: 24,
-          gap: 16,
-        }}
-      >
-        <Text style={{ fontSize: 28, fontWeight: "bold" }}>Password Reset</Text>
+      <View style={containerStyle}>
+        <Text style={headingStyle}>Password Reset</Text>
 
-        <Text>Your password has been reset successfully.</Text>
+        <Text accessibilityRole="alert">{message}</Text>
 
         <Button title="Back to Login" onPress={() => router.replace("/")} />
       </View>
@@ -76,49 +107,71 @@ export default function ResetPasswordScreen() {
   }
 
   return (
-    <View
-      style={{
-        flex: 1,
-        justifyContent: "center",
-        padding: 24,
-        gap: 16,
-      }}
-    >
-      <Text style={{ fontSize: 28, fontWeight: "bold" }}>Reset Password</Text>
+    <View style={containerStyle}>
+      <Text style={headingStyle}>Reset Password</Text>
 
-      {!token ? (
-        <Text style={{ color: "red" }}>
-          Invalid or missing password reset link.
-        </Text>
+      {!token || isInvalidToken ? (
+        <>
+          <Text accessibilityRole="alert" style={{ color: "red" }}>
+            {error || "Invalid or missing password reset link."}
+          </Text>
+
+          <Button
+            title="Request a New Reset Link"
+            onPress={() => router.replace("/forgot-password")}
+          />
+        </>
       ) : (
         <>
-          <TextInput
-            placeholder="New Password"
-            secureTextEntry
-            autoComplete="new-password"
-            value={password}
-            onChangeText={setPassword}
-            style={{
-              borderWidth: 1,
-              padding: 12,
-              borderRadius: 8,
-            }}
-          />
+          <View style={{ gap: 6 }}>
+            <Text>New Password</Text>
 
-          <TextInput
-            placeholder="Confirm New Password"
-            secureTextEntry
-            autoComplete="new-password"
-            value={passwordConfirmation}
-            onChangeText={setPasswordConfirmation}
-            style={{
-              borderWidth: 1,
-              padding: 12,
-              borderRadius: 8,
-            }}
-          />
+            <TextInput
+              accessibilityLabel="New Password"
+              placeholder="New Password"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              value={password}
+              onChangeText={(value) => {
+                setPassword(value);
+                setError("");
+              }}
+              editable={!isLoading}
+              style={inputStyle}
+            />
 
-          {error ? <Text style={{ color: "red" }}>{error}</Text> : null}
+            <Text style={hintStyle}>
+              Password must be at least 15 characters.
+            </Text>
+          </View>
+
+          <View style={{ gap: 6 }}>
+            <Text>Confirm New Password</Text>
+
+            <TextInput
+              accessibilityLabel="Confirm New Password"
+              placeholder="Confirm New Password"
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="new-password"
+              value={passwordConfirmation}
+              onChangeText={(value) => {
+                setPasswordConfirmation(value);
+                setError("");
+              }}
+              editable={!isLoading}
+              style={inputStyle}
+            />
+          </View>
+
+          {error ? (
+            <Text accessibilityRole="alert" style={{ color: "red" }}>
+              {error}
+            </Text>
+          ) : null}
 
           <Button
             title={isLoading ? "Resetting..." : "Reset Password"}
@@ -128,7 +181,35 @@ export default function ResetPasswordScreen() {
         </>
       )}
 
-      <Button title="Back to Login" onPress={() => router.replace("/")} />
+      <Button
+        title="Back to Login"
+        onPress={() => router.replace("/")}
+        disabled={isLoading}
+      />
     </View>
   );
 }
+
+const containerStyle = {
+  flex: 1,
+  justifyContent: "center" as const,
+  padding: 24,
+  gap: 16,
+};
+
+const headingStyle = {
+  fontSize: 28,
+  fontWeight: "bold" as const,
+};
+
+const inputStyle = {
+  borderWidth: 1,
+  borderColor: "#999",
+  padding: 12,
+  borderRadius: 8,
+};
+
+const hintStyle = {
+  fontSize: 12,
+  color: "#666",
+};

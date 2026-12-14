@@ -11,4 +11,6 @@ export type Account = {
   city: string | null;
   state: string | null;
   postal_code: string | null;
+  onboarding_step: number | null;
+  onboarding_required: boolean;
 };

@@ -85,7 +85,7 @@ export default function AppointmentDetailScreen() {
           </Text>
         ))
       )}
-      <Text style={{ fontSize: 20, marginTop: 16 }}>Resource</Text>
+      <Text style={{ fontSize: 20, marginTop: 16 }}>Space</Text>
       <Text>{appointment.resource?.name}</Text>
       {appointment.notes?.trim() ? (
         <>

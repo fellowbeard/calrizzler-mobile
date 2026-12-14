@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Text, TextInput, View } from "react-native";
 import { Picker } from "@react-native-picker/picker";
 
 import { formatDuration } from "@/utils/durationFormatting";
 
 const HOUR_OPTIONS = Array.from({ length: 13 }, (_, index) => index);
+
 const MINUTE_OPTIONS = Array.from({ length: 60 }, (_, index) => index);
 
 export type ServiceFormValues = {
@@ -26,7 +27,13 @@ type ServiceFormProps = {
   submitLabel: string;
   isSaving: boolean;
   error?: string;
-  onSubmit: (values: ServiceFormValues) => void;
+  onSubmit: (values: ServiceFormValues) => void | Promise<void>;
+};
+
+type FieldErrors = {
+  title?: string;
+  price?: string;
+  duration?: string;
 };
 
 export function ServiceForm({
@@ -42,6 +49,13 @@ export function ServiceForm({
   const [durationMinutes, setDurationMinutes] = useState(0);
   const [description, setDescription] = useState("");
 
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
+
+  const [showServerError, setShowServerError] = useState(true);
+
+  const titleRef = useRef<TextInput>(null);
+  const priceRef = useRef<TextInput>(null);
+
   useEffect(() => {
     if (!initialValues) return;
 
@@ -52,18 +66,76 @@ export function ServiceForm({
 
     setDurationHours(Math.floor(initialDuration / 60));
     setDurationMinutes(initialDuration % 60);
-
     setDescription(initialValues.description || "");
   }, [initialValues]);
 
   const totalDurationMinutes = durationHours * 60 + durationMinutes;
 
+  function clearFieldError(field: keyof FieldErrors) {
+    setFieldErrors((previous) => ({
+      ...previous,
+      [field]: undefined,
+    }));
+
+    setShowServerError(false);
+  }
+
+  function handleTitleChange(value: string) {
+    setTitle(value);
+    clearFieldError("title");
+  }
+
+  function handlePriceChange(value: string) {
+    setPrice(value);
+    clearFieldError("price");
+  }
+
+  function validateForm(): boolean {
+    const errors: FieldErrors = {};
+    const normalizedPrice = price.trim();
+
+    if (!title.trim()) {
+      errors.title = "Service name can't be blank.";
+    }
+
+    if (!normalizedPrice) {
+      errors.price = "Price is required.";
+    } else if (
+      !/^\d+(\.\d{1,2})?$/.test(normalizedPrice) ||
+      !Number.isFinite(Number(normalizedPrice))
+    ) {
+      errors.price = "Please enter a valid price (e.g. 25.00).";
+    }
+
+    if (totalDurationMinutes <= 0) {
+      errors.duration = "Duration must be greater than 0 minutes.";
+    }
+
+    setFieldErrors(errors);
+
+    if (errors.title) {
+      titleRef.current?.focus();
+    } else if (errors.price) {
+      priceRef.current?.focus();
+    }
+
+    return Object.keys(errors).length === 0;
+  }
+
   function handleSubmit() {
+    if (isSaving) return;
+
+    setShowServerError(false);
+
+    if (!validateForm()) return;
+
+    setShowServerError(true);
+
     onSubmit({
-      title,
-      price,
+      title: title.trim(),
+      price: price.trim(),
       duration_minutes: String(totalDurationMinutes),
-      description,
+      description: description.trim(),
     });
   }
 
@@ -73,31 +145,51 @@ export function ServiceForm({
         <Text>Title</Text>
 
         <TextInput
+          ref={titleRef}
           placeholder="Title"
           value={title}
-          onChangeText={setTitle}
+          onChangeText={handleTitleChange}
+          editable={!isSaving}
+          accessibilityLabel="Service title"
           style={{
             borderWidth: 1,
+            borderColor: fieldErrors.title ? "#DC2626" : "#000000",
             padding: 12,
             borderRadius: 8,
           }}
         />
+
+        {fieldErrors.title ? (
+          <Text accessibilityRole="alert" style={{ color: "#DC2626" }}>
+            {fieldErrors.title}
+          </Text>
+        ) : null}
       </View>
 
       <View style={{ gap: 6 }}>
         <Text>Price</Text>
 
         <TextInput
-          placeholder="Price"
+          ref={priceRef}
+          placeholder="0.00"
           value={price}
-          onChangeText={setPrice}
+          onChangeText={handlePriceChange}
           keyboardType="decimal-pad"
+          editable={!isSaving}
+          accessibilityLabel="Service price"
           style={{
             borderWidth: 1,
+            borderColor: fieldErrors.price ? "#DC2626" : "#000000",
             padding: 12,
             borderRadius: 8,
           }}
         />
+
+        {fieldErrors.price ? (
+          <Text accessibilityRole="alert" style={{ color: "#DC2626" }}>
+            {fieldErrors.price}
+          </Text>
+        ) : null}
       </View>
 
       <View style={{ gap: 6 }}>
@@ -115,12 +207,17 @@ export function ServiceForm({
             <View
               style={{
                 borderWidth: 1,
+                borderColor: fieldErrors.duration ? "#DC2626" : "#000000",
                 borderRadius: 8,
               }}
             >
               <Picker
                 selectedValue={durationHours}
-                onValueChange={(value) => setDurationHours(Number(value))}
+                enabled={!isSaving}
+                onValueChange={(value) => {
+                  setDurationHours(Number(value));
+                  clearFieldError("duration");
+                }}
               >
                 {HOUR_OPTIONS.map((hour) => (
                   <Picker.Item key={hour} label={String(hour)} value={hour} />
@@ -135,12 +232,17 @@ export function ServiceForm({
             <View
               style={{
                 borderWidth: 1,
+                borderColor: fieldErrors.duration ? "#DC2626" : "#000000",
                 borderRadius: 8,
               }}
             >
               <Picker
                 selectedValue={durationMinutes}
-                onValueChange={(value) => setDurationMinutes(Number(value))}
+                enabled={!isSaving}
+                onValueChange={(value) => {
+                  setDurationMinutes(Number(value));
+                  clearFieldError("duration");
+                }}
               >
                 {MINUTE_OPTIONS.map((minute) => (
                   <Picker.Item
@@ -157,7 +259,7 @@ export function ServiceForm({
         {totalDurationMinutes > 0 ? (
           <Text>Duration: {formatDuration(totalDurationMinutes)}</Text>
         ) : (
-          <Text style={{ color: "red" }}>
+          <Text accessibilityRole="alert" style={{ color: "#DC2626" }}>
             Duration must be greater than 0 minutes.
           </Text>
         )}
@@ -169,7 +271,11 @@ export function ServiceForm({
         <TextInput
           placeholder="Description"
           value={description}
-          onChangeText={setDescription}
+          onChangeText={(value) => {
+            setDescription(value);
+            setShowServerError(false);
+          }}
+          editable={!isSaving}
           multiline
           style={{
             borderWidth: 1,
@@ -181,7 +287,11 @@ export function ServiceForm({
         />
       </View>
 
-      {error ? <Text style={{ color: "red" }}>{error}</Text> : null}
+      {error && showServerError ? (
+        <Text accessibilityRole="alert" style={{ color: "#DC2626" }}>
+          {error}
+        </Text>
+      ) : null}
 
       <Button
         title={isSaving ? "Saving..." : submitLabel}

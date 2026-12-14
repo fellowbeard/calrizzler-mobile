@@ -1,8 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { router } from "expo-router";
 import { Button, Text, TextInput, View } from "react-native";
 
-import { apiFetch } from "@/api/client";
+import { apiFetch, errorMessage } from "@/api/client";
 
 export default function ForgotPasswordScreen() {
   const [email, setEmail] = useState("");
@@ -10,14 +10,20 @@ export default function ForgotPasswordScreen() {
   const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
 
+  const submittingRef = useRef(false);
+
   async function handleSubmit() {
+    if (submittingRef.current) return;
+
+    setError("");
+    setMessage("");
+
     if (!email.trim()) {
       setError("Please enter your email address.");
       return;
     }
 
-    setError("");
-    setMessage("");
+    submittingRef.current = true;
     setIsLoading(true);
 
     try {
@@ -34,12 +40,9 @@ export default function ForgotPasswordScreen() {
 
       setMessage(response.message);
     } catch (error) {
-      setError(
-        error instanceof Error
-          ? error.message
-          : "Unable to request a password reset."
-      );
+      setError(errorMessage(error, "Unable to request a password reset."));
     } finally {
+      submittingRef.current = false;
       setIsLoading(false);
     }
   }
@@ -61,12 +64,15 @@ export default function ForgotPasswordScreen() {
       </Text>
 
       <TextInput
+        accessibilityLabel="Email"
         placeholder="Email"
         autoCapitalize="none"
+        autoCorrect={false}
         keyboardType="email-address"
         autoComplete="email"
         value={email}
         onChangeText={setEmail}
+        editable={!isLoading}
         style={{
           borderWidth: 1,
           padding: 12,
@@ -74,7 +80,12 @@ export default function ForgotPasswordScreen() {
         }}
       />
 
-      {error ? <Text style={{ color: "red" }}>{error}</Text> : null}
+      {error ? (
+        <Text accessibilityRole="alert" style={{ color: "red" }}>
+          {error}
+        </Text>
+      ) : null}
+
       {message ? <Text accessibilityRole="alert">{message}</Text> : null}
 
       <Button
@@ -83,7 +94,11 @@ export default function ForgotPasswordScreen() {
         disabled={isLoading}
       />
 
-      <Button title="Back to Login" onPress={() => router.back()} />
+      <Button
+        title="Back to Login"
+        onPress={() => router.replace("/")}
+        disabled={isLoading}
+      />
     </View>
   );
 }
