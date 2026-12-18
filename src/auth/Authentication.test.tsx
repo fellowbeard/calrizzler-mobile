@@ -1,4 +1,10 @@
-import { act, fireEvent, render, waitFor } from "@testing-library/react-native";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  waitFor,
+} from "@testing-library/react-native";
 import { router, useLocalSearchParams } from "expo-router";
 
 import { ApiError, apiFetch } from "@/api/client";
@@ -8,6 +14,10 @@ import LoginScreen from "@/app/(auth)/index";
 import ForgotPasswordScreen from "@/app/(auth)/forgot-password";
 import ResetPasswordScreen from "@/app/(auth)/reset-password";
 import AcceptInvitationScreen from "@/app/(auth)/accept-invitation";
+
+jest.mock("@expo/vector-icons", () => ({
+  Ionicons: () => null,
+}));
 
 jest.mock("@/api/client", () => ({
   ...jest.requireActual("@/api/client"),
@@ -37,6 +47,10 @@ const PASSWORD = "TestingPassword123!";
 const RESET_MESSAGE =
   "If an account exists for that email, password reset instructions have been sent.";
 
+type RenderedScreen = Awaited<ReturnType<typeof render>>;
+
+type RenderedElement = ReturnType<RenderedScreen["getByRole"]>;
+
 function deferredRequest() {
   let resolve!: (value: unknown) => void;
 
@@ -45,6 +59,26 @@ function deferredRequest() {
   });
 
   return { promise, resolve };
+}
+
+async function pressWithoutWaiting(element: RenderedElement) {
+  let fiber = element.unstable_fiber;
+
+  while (fiber) {
+    const handler = fiber.memoizedProps?.onPress;
+
+    if (typeof handler === "function") {
+      await act(async () => {
+        void handler();
+      });
+
+      return;
+    }
+
+    fiber = fiber.return;
+  }
+
+  throw new Error("Unable to locate the press handler.");
 }
 
 beforeEach(() => {
@@ -65,55 +99,156 @@ beforeEach(() => {
 });
 
 describe("LoginScreen", () => {
-  it("requires an email address", async () => {
+  const EMAIL = "owner@example.com";
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(async () => {
+    await cleanup();
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  async function enterExistingEmail(screen: RenderedScreen, email = EMAIL) {
+    await fireEvent.changeText(screen.getByLabelText("Email address"), email);
+
+    await screen.findByLabelText("Password");
+  }
+
+  it("initially displays only the email field", async () => {
     const screen = await render(<LoginScreen />);
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    expect(screen.getByLabelText("Email address")).toBeTruthy();
+    expect(screen.queryByLabelText("Password")).toBeNull();
 
-    expect(screen.getByText("Please enter your email address.")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
 
     expect(mockedApiFetch).not.toHaveBeenCalled();
   });
 
-  it("requires a password", async () => {
-    const screen = await render(<LoginScreen />);
+  it.each(["", "invalid-email"])(
+    "requires a valid email address: %j",
+    async (email) => {
+      const screen = await render(<LoginScreen />);
 
-    await fireEvent.changeText(
-      screen.getByLabelText("Email"),
-      "owner@example.com"
-    );
+      await fireEvent.changeText(screen.getByLabelText("Email address"), email);
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+      await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
 
-    expect(screen.getByText("Please enter your password.")).toBeTruthy();
+      expect(
+        screen.getByText("Please enter a valid email address.")
+      ).toBeTruthy();
 
-    expect(mockedApiFetch).not.toHaveBeenCalled();
-  });
+      expect(mockedApiFetch).not.toHaveBeenCalled();
+    }
+  );
 
-  it("authenticates with a trimmed email and supports legacy passwords", async () => {
+  it("identifies an email after the 200ms debounce", async () => {
     mockedApiFetch.mockResolvedValue({
-      token: "session-token",
+      next_step: "login",
     });
 
     const screen = await render(<LoginScreen />);
 
-    await fireEvent.changeText(
-      screen.getByLabelText("Email"),
-      " owner@example.com "
-    );
+    await fireEvent.changeText(screen.getByLabelText("Email address"), EMAIL);
+
+    await act(async () => {
+      jest.advanceTimersByTime(199);
+    });
+
+    expect(mockedApiFetch).not.toHaveBeenCalled();
+
+    await act(async () => {
+      jest.advanceTimersByTime(1);
+    });
+
+    expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+
+    expect(mockedApiFetch).toHaveBeenCalledWith("/api/v1/auth/identify", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({
+        email: EMAIL,
+      }),
+    });
+
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+  });
+
+  it("reveals the password field for an existing account", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "login",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    expect(screen.getByLabelText("Password")).toBeTruthy();
+
+    expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
+
+    expect(
+      screen.getByRole("button", {
+        name: "Forgot your password?",
+      })
+    ).toBeEnabled();
+
+    expect(router.push).not.toHaveBeenCalled();
+  });
+
+  it("requires a password before authenticating", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "login",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
+
+    expect(screen.getByText("Please enter your password.")).toBeTruthy();
+
+    expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("normalizes email and supports legacy passwords", async () => {
+    mockedApiFetch
+      .mockResolvedValueOnce({
+        next_step: "login",
+      })
+      .mockResolvedValueOnce({
+        token: "session-token",
+      });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen, " OWNER@example.com ");
 
     await fireEvent.changeText(
       screen.getByLabelText("Password"),
       "legacy-password"
     );
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
 
-    expect(mockedApiFetch).toHaveBeenCalledWith("/api/v1/login", {
+    expect(mockedApiFetch).toHaveBeenNthCalledWith(1, "/api/v1/auth/identify", {
       method: "POST",
       auth: false,
       body: JSON.stringify({
-        email: "owner@example.com",
+        email: EMAIL,
+      }),
+    });
+
+    expect(mockedApiFetch).toHaveBeenNthCalledWith(2, "/api/v1/login", {
+      method: "POST",
+      auth: false,
+      body: JSON.stringify({
+        email: EMAIL,
         password: "legacy-password",
       }),
     });
@@ -123,6 +258,9 @@ describe("LoginScreen", () => {
 
   it("displays authentication errors and allows retrying", async () => {
     mockedApiFetch
+      .mockResolvedValueOnce({
+        next_step: "login",
+      })
       .mockRejectedValueOnce(
         new ApiError(401, "invalid_credentials", "Invalid email or password.")
       )
@@ -132,26 +270,158 @@ describe("LoginScreen", () => {
 
     const screen = await render(<LoginScreen />);
 
-    await fireEvent.changeText(
-      screen.getByLabelText("Email"),
-      "owner@example.com"
-    );
+    await enterExistingEmail(screen);
 
     await fireEvent.changeText(screen.getByLabelText("Password"), PASSWORD);
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
 
     expect(screen.getByText("Invalid email or password.")).toBeTruthy();
 
     expect(signIn).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Log in" }));
 
-    expect(mockedApiFetch).toHaveBeenCalledTimes(2);
+    expect(mockedApiFetch).toHaveBeenCalledTimes(3);
     expect(signIn).toHaveBeenCalledWith("session-token");
   });
 
   it("disables inputs and prevents repeated login submissions", async () => {
+    const request = deferredRequest();
+
+    mockedApiFetch
+      .mockResolvedValueOnce({
+        next_step: "login",
+      })
+      .mockReturnValueOnce(request.promise);
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    await fireEvent.changeText(screen.getByLabelText("Password"), PASSWORD);
+
+    try {
+      await pressWithoutWaiting(screen.getByRole("button", { name: "Log in" }));
+
+      const button = screen.getByRole("button", {
+        name: "Logging in...",
+      });
+
+      expect(button).toBeDisabled();
+
+      expect(screen.getByLabelText("Email address").props.editable).toBe(false);
+
+      expect(screen.getByLabelText("Password").props.editable).toBe(false);
+
+      await fireEvent.press(button);
+
+      expect(mockedApiFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      await act(async () => {
+        request.resolve({
+          token: "session-token",
+        });
+      });
+    }
+
+    expect(signIn).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows toggling password visibility", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "login",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    expect(screen.getByLabelText("Password").props.secureTextEntry).toBe(true);
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Show password",
+      })
+    );
+
+    expect(screen.getByLabelText("Password").props.secureTextEntry).toBe(false);
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Hide password",
+      })
+    );
+
+    expect(screen.getByLabelText("Password").props.secureTextEntry).toBe(true);
+  });
+
+  it("clears the password when the email changes", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "login",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    await fireEvent.changeText(screen.getByLabelText("Password"), PASSWORD);
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Show password",
+      })
+    );
+
+    await fireEvent.changeText(
+      screen.getByLabelText("Email address"),
+      "another@example.com"
+    );
+
+    expect(screen.queryByLabelText("Password")).toBeNull();
+
+    const passwordInput = await screen.findByLabelText("Password");
+
+    expect(passwordInput.props.value).toBe("");
+    expect(passwordInput.props.secureTextEntry).toBe(true);
+  });
+
+  it("waits for Continue before navigating to registration", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "register",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await fireEvent.changeText(
+      screen.getByLabelText("Email address"),
+      " NEW@example.com "
+    );
+
+    await waitFor(() => {
+      expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+    });
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/register",
+      params: {
+        email: "new@example.com",
+      },
+    });
+
+    expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("supports Continue before the automatic lookup starts", async () => {
     const request = deferredRequest();
 
     mockedApiFetch.mockReturnValue(request.promise);
@@ -159,42 +429,175 @@ describe("LoginScreen", () => {
     const screen = await render(<LoginScreen />);
 
     await fireEvent.changeText(
-      screen.getByLabelText("Email"),
-      "owner@example.com"
+      screen.getByLabelText("Email address"),
+      "new@example.com"
     );
 
-    await fireEvent.changeText(screen.getByLabelText("Password"), PASSWORD);
-
-    const pendingPress = fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    expect(mockedApiFetch).not.toHaveBeenCalled();
 
     try {
-      await waitFor(() => {
-        const button = screen.getByRole("button", {
-          name: "Logging in...",
+      await pressWithoutWaiting(
+        screen.getByRole("button", { name: "Continue" })
+      );
+
+      await act(async () => {
+        jest.advanceTimersByTime(200);
+      });
+
+      expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+      expect(router.push).not.toHaveBeenCalled();
+    } finally {
+      await act(async () => {
+        request.resolve({
+          next_step: "register",
         });
+      });
+    }
 
-        expect(button).toBeDisabled();
+    expect(router.push).toHaveBeenCalledTimes(1);
 
-        expect(screen.getByLabelText("Email").props.editable).toBe(false);
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/register",
+      params: {
+        email: "new@example.com",
+      },
+    });
+  });
 
-        expect(screen.getByLabelText("Password").props.editable).toBe(false);
+  it("displays pending invitation instructions", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "invitation",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await fireEvent.changeText(
+      screen.getByLabelText("Email address"),
+      "invited@example.com"
+    );
+
+    expect(await screen.findByText("You've been invited!")).toBeTruthy();
+
+    expect(screen.queryByLabelText("Password")).toBeNull();
+
+    expect(screen.queryByRole("button", { name: "Continue" })).toBeNull();
+
+    expect(router.push).not.toHaveBeenCalled();
+    expect(signIn).not.toHaveBeenCalled();
+  });
+
+  it("displays identification errors and allows retrying", async () => {
+    mockedApiFetch
+      .mockRejectedValueOnce(new Error("Network unavailable"))
+      .mockResolvedValueOnce({
+        next_step: "login",
       });
 
-      const button = screen.getByRole("button", {
-        name: "Logging in...",
+    const screen = await render(<LoginScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText("Email address"), EMAIL);
+
+    expect(await screen.findByText("Network unavailable")).toBeTruthy();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+
+    expect(screen.queryByText("Network unavailable")).toBeNull();
+
+    expect(mockedApiFetch).toHaveBeenCalledTimes(2);
+  });
+
+  it("ignores a stale identification response", async () => {
+    const firstRequest = deferredRequest();
+
+    mockedApiFetch
+      .mockReturnValueOnce(firstRequest.promise)
+      .mockResolvedValueOnce({
+        next_step: "register",
       });
 
-      await fireEvent.press(button);
+    const screen = await render(<LoginScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText("Email address"), EMAIL);
+
+    await waitFor(() => {
+      expect(mockedApiFetch).toHaveBeenCalledTimes(1);
+    });
+
+    await fireEvent.changeText(
+      screen.getByLabelText("Email address"),
+      "new@example.com"
+    );
+
+    await waitFor(() => {
+      expect(mockedApiFetch).toHaveBeenCalledTimes(2);
+    });
+
+    await act(async () => {
+      firstRequest.resolve({
+        next_step: "login",
+      });
+    });
+
+    expect(screen.queryByLabelText("Password")).toBeNull();
+
+    expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+
+    await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
+
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/register",
+      params: {
+        email: "new@example.com",
+      },
+    });
+  });
+
+  it("prevents duplicate identification requests while checking", async () => {
+    const request = deferredRequest();
+
+    mockedApiFetch.mockReturnValue(request.promise);
+
+    const screen = await render(<LoginScreen />);
+
+    await fireEvent.changeText(screen.getByLabelText("Email address"), EMAIL);
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Continue" })).toBeDisabled();
+    });
+
+    try {
+      await fireEvent.press(screen.getByRole("button", { name: "Continue" }));
 
       expect(mockedApiFetch).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => {
-        request.resolve({ token: "session-token" });
-        await pendingPress;
+        request.resolve({
+          next_step: "login",
+        });
       });
     }
 
-    expect(signIn).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText("Password")).toBeTruthy();
+  });
+
+  it("navigates to password recovery", async () => {
+    mockedApiFetch.mockResolvedValue({
+      next_step: "login",
+    });
+
+    const screen = await render(<LoginScreen />);
+
+    await enterExistingEmail(screen);
+
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Forgot your password?",
+      })
+    );
+
+    expect(router.push).toHaveBeenCalledWith("/forgot-password");
   });
 });
 
@@ -233,7 +636,9 @@ describe("ForgotPasswordScreen", () => {
       expect(mockedApiFetch).toHaveBeenCalledWith("/api/v1/password_resets", {
         method: "POST",
         auth: false,
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({
+          email,
+        }),
       });
 
       expect(screen.getByText(RESET_MESSAGE)).toBeTruthy();
@@ -285,32 +690,29 @@ describe("ForgotPasswordScreen", () => {
       "owner@example.com"
     );
 
-    const pendingPress = fireEvent.press(screen.getByRole("button", {
-        name: "Send Reset Instructions",
-      }));
-
     try {
-      await waitFor(() => {
-        const button = screen.getByRole("button", {
-          name: "Sending...",
-        });
-
-        expect(button).toBeDisabled();
-
-        expect(screen.getByLabelText("Email").props.editable).toBe(false);
-      });
+      await pressWithoutWaiting(
+        screen.getByRole("button", {
+          name: "Send Reset Instructions",
+        })
+      );
 
       const button = screen.getByRole("button", {
         name: "Sending...",
       });
+
+      expect(button).toBeDisabled();
+
+      expect(screen.getByLabelText("Email").props.editable).toBe(false);
 
       await fireEvent.press(button);
 
       expect(mockedApiFetch).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => {
-        request.resolve({ message: RESET_MESSAGE });
-        await pendingPress;
+        request.resolve({
+          message: RESET_MESSAGE,
+        });
       });
     }
 
@@ -320,7 +722,7 @@ describe("ForgotPasswordScreen", () => {
 
 describe("ResetPasswordScreen", () => {
   async function fillPasswords(
-    screen: Awaited<ReturnType<typeof render>>,
+    screen: RenderedScreen,
     password = PASSWORD,
     confirmation = password
   ) {
@@ -335,7 +737,9 @@ describe("ResetPasswordScreen", () => {
   it.each([undefined, "", ["first-token", "second-token"]])(
     "rejects a missing or malformed token: %j",
     async (token) => {
-      mockedSearchParams.mockReturnValue({ token });
+      mockedSearchParams.mockReturnValue({
+        token,
+      });
 
       const screen = await render(<ResetPasswordScreen />);
 
@@ -525,24 +929,20 @@ describe("ResetPasswordScreen", () => {
 
     await fillPasswords(screen);
 
-    const pendingPress = fireEvent.press(screen.getByRole("button", {
-        name: "Reset Password",
-      }));
-
     try {
-      await waitFor(() => {
-        const button = screen.getByRole("button", {
-          name: "Resetting...",
-        });
-
-        expect(button).toBeDisabled();
-
-        expect(screen.getByLabelText("New Password").props.editable).toBe(false);
-      });
+      await pressWithoutWaiting(
+        screen.getByRole("button", {
+          name: "Reset Password",
+        })
+      );
 
       const button = screen.getByRole("button", {
         name: "Resetting...",
       });
+
+      expect(button).toBeDisabled();
+
+      expect(screen.getByLabelText("New Password").props.editable).toBe(false);
 
       await fireEvent.press(button);
 
@@ -550,11 +950,14 @@ describe("ResetPasswordScreen", () => {
     } finally {
       await act(async () => {
         request.resolve({
-        message: "Password has been reset successfully.",
-      });
-        await pendingPress;
+          message: "Password has been reset successfully.",
+        });
       });
     }
+
+    expect(
+      screen.getByText("Password has been reset successfully.")
+    ).toBeTruthy();
   });
 
   it("clears stale form state when a different token is opened", async () => {
@@ -576,7 +979,7 @@ describe("ResetPasswordScreen", () => {
 
 describe("AcceptInvitationScreen", () => {
   async function fillInvitation(
-    screen: Awaited<ReturnType<typeof render>>,
+    screen: RenderedScreen,
     values: {
       firstName?: string;
       lastName?: string;
@@ -607,7 +1010,9 @@ describe("AcceptInvitationScreen", () => {
   it.each([undefined, "", ["first-token", "second-token"]])(
     "rejects a missing or malformed invitation: %j",
     async (token) => {
-      mockedSearchParams.mockReturnValue({ token });
+      mockedSearchParams.mockReturnValue({
+        token,
+      });
 
       const screen = await render(<AcceptInvitationScreen />);
 
@@ -635,6 +1040,7 @@ describe("AcceptInvitationScreen", () => {
     );
 
     expect(screen.getByText(message)).toBeTruthy();
+
     expect(mockedApiFetch).not.toHaveBeenCalled();
   });
 
@@ -659,7 +1065,9 @@ describe("AcceptInvitationScreen", () => {
   });
 
   it("accepts an invitation without automatically signing in", async () => {
-    mockedApiFetch.mockResolvedValue({ id: 2 });
+    mockedApiFetch.mockResolvedValue({
+      id: 2,
+    });
 
     const screen = await render(<AcceptInvitationScreen />);
 
@@ -696,7 +1104,11 @@ describe("AcceptInvitationScreen", () => {
 
     expect(signIn).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByRole("button", { name: "Log In" }));
+    await fireEvent.press(
+      screen.getByRole("button", {
+        name: "Log In",
+      })
+    );
 
     expect(router.replace).toHaveBeenCalledWith("/");
   });
@@ -732,7 +1144,9 @@ describe("AcceptInvitationScreen", () => {
   it("allows retrying after a recoverable invitation error", async () => {
     mockedApiFetch
       .mockRejectedValueOnce(new Error("Network unavailable"))
-      .mockResolvedValueOnce({ id: 2 });
+      .mockResolvedValueOnce({
+        id: 2,
+      });
 
     const screen = await render(<AcceptInvitationScreen />);
 
@@ -768,34 +1182,35 @@ describe("AcceptInvitationScreen", () => {
 
     await fillInvitation(screen);
 
-    const pendingPress = fireEvent.press(screen.getByRole("button", {
-        name: "Accept Invitation",
-      }));
-
     try {
-      await waitFor(() => {
-        const button = screen.getByRole("button", {
-          name: "Creating Account...",
-        });
-
-        expect(button).toBeDisabled();
-
-        expect(screen.getByLabelText("First Name").props.editable).toBe(false);
-      });
+      await pressWithoutWaiting(
+        screen.getByRole("button", {
+          name: "Accept Invitation",
+        })
+      );
 
       const button = screen.getByRole("button", {
         name: "Creating Account...",
       });
+
+      expect(button).toBeDisabled();
+
+      expect(screen.getByLabelText("First Name").props.editable).toBe(false);
 
       await fireEvent.press(button);
 
       expect(mockedApiFetch).toHaveBeenCalledTimes(1);
     } finally {
       await act(async () => {
-        request.resolve({ id: 2 });
-        await pendingPress;
+        request.resolve({
+          id: 2,
+        });
       });
     }
+
+    expect(
+      screen.getByText("Your account has been created successfully.")
+    ).toBeTruthy();
   });
 
   it("renders invitation acceptance during session restoration", async () => {

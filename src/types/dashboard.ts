@@ -11,8 +11,11 @@ export type RecentAppointment = {
   scheduled_at: string;
 };
 
+export type DashboardTeamMember = Pick<User, "id" | "first_name" | "last_name">;
+
 export type DashboardData = {
   user: User;
+  users?: DashboardTeamMember[];
   appointments_count: number;
   account: Account;
   services: Service[];

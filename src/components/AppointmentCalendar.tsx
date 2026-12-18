@@ -1,11 +1,16 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
 import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { apiFetch } from "@/api/client";
 import { useAuth } from "@/auth/useAuth";
 import { formatDuration } from "@/utils/durationFormatting";
 import { formatTime, getCalendarDateParts } from "@/utils/dateFormatting";
+import { useTheme } from "@/theme/useTheme";
+import { brandColors } from "@/theme/colors";
+import { typography, fontFamilies } from "@/theme/typography";
+import { radii, spacing, sizes } from "@/theme/tokens";
 
 type CalendarAppointment = {
   id: number;
@@ -30,8 +35,14 @@ const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
   const { user } = useAuth();
+  const { isDark } = useTheme();
 
-  const [currentDate, setCurrentDate] = useState(() => new Date());
+  const [currentDate, setCurrentDate] = useState(() => {
+    const parts = getCalendarDateParts(new Date().toISOString(), timezone);
+
+    return new Date(parts.year, parts.month - 1, 1);
+  });
+
   const [selectedDay, setSelectedDay] = useState<Date | null>(null);
   const [filter, setFilter] = useState<CalendarFilter>("all");
   const [appointments, setAppointments] = useState<CalendarAppointment[]>([]);
@@ -44,6 +55,7 @@ export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
   const fetchCalendar = useCallback(async () => {
     try {
       const data = await apiFetch<CalendarAppointment[]>("/api/v1/calendar");
+
       setAppointments(data);
       setError("");
     } catch (requestError: unknown) {
@@ -57,7 +69,7 @@ export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
 
   useFocusEffect(
     useCallback(() => {
-      fetchCalendar();
+      void fetchCalendar();
     }, [fetchCalendar])
   );
 
@@ -69,7 +81,7 @@ export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
     const subscription = AppState.addEventListener("change", (state) => {
       if (state === "active") {
         updateNow();
-        fetchCalendar();
+        void fetchCalendar();
       }
     });
 
@@ -195,297 +207,362 @@ export function AppointmentCalendar({ timezone }: AppointmentCalendarProps) {
     : [];
 
   return (
-    <View style={styles.container}>
-      {error ? <Text style={styles.error}>{error}</Text> : null}
-
+    <View style={styles.wrapper}>
       <View style={styles.filterRow}>
-        <Pressable
-          onPress={() => setFilter("mine")}
-          accessibilityRole="button"
-          accessibilityState={{ selected: filter === "mine" }}
-          style={[
-            styles.filterButton,
-            filter === "mine" && styles.activeFilter,
-          ]}
-        >
-          <Text
+        {(["mine", "all"] as const).map((option) => (
+          <Pressable
+            key={option}
+            onPress={() => setFilter(option)}
+            accessibilityRole="button"
+            accessibilityState={{ selected: filter === option }}
             style={[
-              styles.filterText,
-              filter === "mine" && styles.activeFilterText,
+              styles.filterButton,
+              filter === option && styles.activeFilter,
             ]}
           >
-            My Appointments
-          </Text>
-        </Pressable>
-
-        <Pressable
-          onPress={() => setFilter("all")}
-          accessibilityRole="button"
-          accessibilityState={{ selected: filter === "all" }}
-          style={[styles.filterButton, filter === "all" && styles.activeFilter]}
-        >
-          <Text
-            style={[
-              styles.filterText,
-              filter === "all" && styles.activeFilterText,
-            ]}
-          >
-            All Appointments
-          </Text>
-        </Pressable>
+            <Text
+              style={[
+                styles.filterText,
+                filter === option && styles.activeFilterText,
+              ]}
+            >
+              {option === "mine" ? "My Appointments" : "All Appointments"}
+            </Text>
+          </Pressable>
+        ))}
       </View>
 
-      {selectedDay ? (
-        <View style={styles.dayView}>
-          <Pressable
-            onPress={() => setSelectedDay(null)}
-            accessibilityRole="button"
-            style={styles.backButton}
-          >
-            <Text style={styles.backButtonText}>← Back to Month</Text>
-          </Pressable>
-
-          <View style={styles.header}>
-            <Pressable
-              onPress={() => changeDay(-1)}
-              accessibilityRole="button"
-              accessibilityLabel="Previous day"
-              style={styles.navigationButton}
-            >
-              <Text>‹ Previous</Text>
-            </Pressable>
-
-            <Text style={styles.dayTitle}>
-              {selectedDay.toLocaleDateString("en-US", {
-                weekday: "short",
-                month: "short",
-                day: "numeric",
-                year: "numeric",
-              })}
-            </Text>
-
-            <Pressable
-              onPress={() => changeDay(1)}
-              accessibilityRole="button"
-              accessibilityLabel="Next day"
-              style={styles.navigationButton}
-            >
-              <Text>Next ›</Text>
-            </Pressable>
-          </View>
-
-          <Text style={styles.countHeading}>
-            {selectedDayAppointments.length}{" "}
-            {selectedDayAppointments.length === 1
-              ? "Appointment"
-              : "Appointments"}
+      <View style={[styles.container, isDark && styles.darkContainer]}>
+        {error ? (
+          <Text accessibilityRole="alert" style={styles.error}>
+            {error}
           </Text>
+        ) : null}
 
-          {selectedDayAppointments.length === 0 ? (
-            <Text style={styles.emptyMessage}>
-              No appointments for this day.
-            </Text>
-          ) : (
-            selectedDayAppointments.map((appointment) => {
-              const isOwn = appointment.user_id === user?.id;
-              const canOpen = canOpenAppointment(appointment);
-              const isPast = isPastAppointment(appointment);
-
-              return (
-                <Pressable
-                  key={appointment.id}
-                  disabled={!canOpen}
-                  onPress={() => router.push(`/appointments/${appointment.id}`)}
-                  accessibilityRole={canOpen ? "button" : undefined}
-                  style={({ pressed }) => [
-                    styles.dayAppointment,
-                    isPast && styles.pastAppointment,
-                    pressed && canOpen && styles.pressed,
-                  ]}
-                >
-                  <Text style={styles.appointmentTime}>
-                    {formatTime(appointment.scheduled_at, timezone)}
-                    {" – "}
-                    {appointmentEndTime(appointment)}
-                  </Text>
-
-                  {!isOwn && (
-                    <Text style={styles.appointmentDetail}>
-                      Provider: {appointment.user_name}
-                    </Text>
-                  )}
-
-                  {isOwn && (
-                    <Text style={styles.appointmentDetail}>
-                      Services:{" "}
-                      {appointment.services
-                        ?.map((service) => service.title)
-                        .join(", ") || "None"}
-                    </Text>
-                  )}
-
-                  <Text style={styles.appointmentDetail}>
-                    Space: {appointment.resource_name ?? "Unassigned"}
-                  </Text>
-
-                  <Text style={styles.appointmentDetail}>
-                    Duration: {formatDuration(appointment.duration_minutes)}
-                  </Text>
-
-                  {isOwn && appointment.notes?.trim() ? (
-                    <Text style={styles.appointmentDetail}>
-                      Notes: {appointment.notes}
-                    </Text>
-                  ) : null}
-
-                  {!isOwn ? (
-                    <Text style={styles.occupiedText}>
-                      Taken · Other provider
-                    </Text>
-                  ) : isPast ? (
-                    <Text style={styles.mutedText}>Past appointment</Text>
-                  ) : (
-                    <Text style={styles.openText}>Tap to open appointment</Text>
-                  )}
-                </Pressable>
-              );
-            })
-          )}
-        </View>
-      ) : (
-        <>
-          <View style={styles.header}>
+        {selectedDay ? (
+          <View style={styles.dayView}>
             <Pressable
-              onPress={() => changeMonth(-1)}
+              onPress={() => setSelectedDay(null)}
               accessibilityRole="button"
-              accessibilityLabel="Previous month"
-              style={styles.navigationButton}
+              style={styles.backButton}
             >
-              <Text>Previous</Text>
+              <Ionicons
+                name="arrow-back"
+                size={18}
+                color={brandColors.yellow}
+              />
+
+              <Text style={styles.backButtonText}>Back to Month</Text>
             </Pressable>
 
-            <Text style={styles.monthTitle}>
-              {currentDate.toLocaleString("en-US", {
-                month: "long",
-                year: "numeric",
-              })}
+            <View style={styles.header}>
+              <NavigationButton
+                label="Previous day"
+                direction="back"
+                onPress={() => changeDay(-1)}
+              />
+
+              <Text style={styles.dayTitle}>
+                {selectedDay.toLocaleDateString("en-US", {
+                  weekday: "short",
+                  month: "short",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </Text>
+
+              <NavigationButton
+                label="Next day"
+                direction="forward"
+                onPress={() => changeDay(1)}
+              />
+            </View>
+
+            <Text style={styles.countHeading}>
+              {selectedDayAppointments.length}{" "}
+              {selectedDayAppointments.length === 1
+                ? "Appointment"
+                : "Appointments"}
             </Text>
 
-            <Pressable
-              onPress={() => changeMonth(1)}
-              accessibilityRole="button"
-              accessibilityLabel="Next month"
-              style={styles.navigationButton}
-            >
-              <Text>Next</Text>
-            </Pressable>
-          </View>
+            {selectedDayAppointments.length === 0 ? (
+              <Text style={styles.emptyMessage}>
+                No appointments for this day.
+              </Text>
+            ) : (
+              selectedDayAppointments.map((appointment) => {
+                const isOwn = appointment.user_id === user?.id;
+                const canOpen = canOpenAppointment(appointment);
+                const isPast = isPastAppointment(appointment);
 
-          <View style={styles.weekdayRow}>
-            {WEEKDAYS.map((weekday, index) => (
-              <View key={index} style={styles.weekdayCell}>
-                <Text style={styles.weekdayText}>{weekday}</Text>
-              </View>
-            ))}
-          </View>
-
-          <View style={styles.calendarGrid}>
-            {calendarDays.map((dayDate, index) => {
-              if (!dayDate) {
                 return (
-                  <View
-                    key={`empty-${index}`}
-                    style={[styles.dayCell, styles.emptyDayCell]}
-                  />
-                );
-              }
-
-              const count = appointmentsForDay(dayDate).length;
-              const today = isToday(dayDate);
-              const past = isPastDay(dayDate);
-
-              return (
-                <Pressable
-                  key={`${dayDate.getFullYear()}-${dayDate.getMonth()}-${dayDate.getDate()}`}
-                  onPress={() => setSelectedDay(dayDate)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${dayDate.toDateString()}, ${count} appointments`}
-                  style={({ pressed }) => [
-                    styles.dayCell,
-                    past && styles.pastDayCell,
-                    today && styles.todayCell,
-                    pressed && styles.pressed,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.dayNumber,
-                      past && styles.pastDayNumber,
-                      today && styles.todayDayNumber,
+                  <Pressable
+                    key={appointment.id}
+                    disabled={!canOpen}
+                    onPress={() =>
+                      router.push(`/appointments/${appointment.id}`)
+                    }
+                    accessibilityRole={canOpen ? "button" : undefined}
+                    style={({ pressed }) => [
+                      styles.dayAppointment,
+                      isPast && styles.pastAppointment,
+                      pressed && canOpen && styles.pressed,
                     ]}
                   >
-                    {dayDate.getDate()}
-                  </Text>
+                    <View style={styles.appointmentHeader}>
+                      <Text style={styles.appointmentTime}>
+                        {formatTime(appointment.scheduled_at, timezone)}
+                        {" – "}
+                        {appointmentEndTime(appointment)}
+                      </Text>
 
-                  {count > 0 && (
-                    <Text style={styles.dayCount}>
-                      {count} {count === 1 ? "appt" : "appts"}
+                      {canOpen && (
+                        <Ionicons
+                          name="chevron-forward"
+                          size={20}
+                          color={brandColors.antiqueWhite}
+                        />
+                      )}
+                    </View>
+
+                    {!isOwn && (
+                      <Text style={styles.appointmentDetail}>
+                        Provider: {appointment.user_name}
+                      </Text>
+                    )}
+
+                    {isOwn && (
+                      <Text style={styles.appointmentDetail}>
+                        Services:{" "}
+                        {appointment.services
+                          ?.map((service) => service.title)
+                          .join(", ") || "None"}
+                      </Text>
+                    )}
+
+                    <Text style={styles.appointmentDetail}>
+                      Space: {appointment.resource_name ?? "Unassigned"}
                     </Text>
-                  )}
-                </Pressable>
-              );
-            })}
+
+                    <Text style={styles.appointmentDetail}>
+                      Duration: {formatDuration(appointment.duration_minutes)}
+                    </Text>
+
+                    {isOwn && appointment.notes?.trim() ? (
+                      <Text style={styles.appointmentDetail}>
+                        Notes: {appointment.notes}
+                      </Text>
+                    ) : null}
+
+                    {!isOwn ? (
+                      <Text style={styles.appointmentStatus}>
+                        Taken · Other provider
+                      </Text>
+                    ) : isPast ? (
+                      <Text style={styles.appointmentStatus}>
+                        Past appointment
+                      </Text>
+                    ) : (
+                      <Text style={styles.appointmentStatus}>
+                        Tap to open appointment
+                      </Text>
+                    )}
+                  </Pressable>
+                );
+              })
+            )}
           </View>
-        </>
-      )}
+        ) : (
+          <>
+            <View style={styles.header}>
+              <NavigationButton
+                label="Previous month"
+                direction="back"
+                onPress={() => changeMonth(-1)}
+              />
+
+              <Text
+                accessibilityRole="header"
+                accessibilityLiveRegion="polite"
+                style={styles.monthTitle}
+              >
+                {currentDate.toLocaleString("en-US", {
+                  month: "long",
+                  year: "numeric",
+                })}
+              </Text>
+
+              <NavigationButton
+                label="Next month"
+                direction="forward"
+                onPress={() => changeMonth(1)}
+              />
+            </View>
+
+            <View style={styles.weekdayRow}>
+              {WEEKDAYS.map((weekday) => (
+                <View key={weekday} style={styles.weekdayCell}>
+                  <Text style={styles.weekdayText}>{weekday}</Text>
+                </View>
+              ))}
+            </View>
+
+            <View style={styles.calendarGrid}>
+              {calendarDays.map((dayDate, index) => {
+                if (!dayDate) {
+                  return <View key={`empty-${index}`} style={styles.daySlot} />;
+                }
+
+                const count = appointmentsForDay(dayDate).length;
+                const today = isToday(dayDate);
+                const past = isPastDay(dayDate);
+
+                return (
+                  <View
+                    key={`${year}-${month}-${dayDate.getDate()}`}
+                    style={styles.daySlot}
+                  >
+                    <Pressable
+                      onPress={() => setSelectedDay(dayDate)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${dayDate.toDateString()}, ${count} appointments${today ? ", today" : ""}`}
+                      style={({ pressed }) => [
+                        styles.dayCell,
+                        past && styles.pastDayCell,
+                        today && styles.todayCell,
+                        pressed && styles.pressed,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.dayNumber,
+                          today && styles.todayDayNumber,
+                        ]}
+                      >
+                        {dayDate.getDate()}
+                      </Text>
+
+                      {count > 0 && (
+                        <View
+                          style={[
+                            styles.countPill,
+                            past && styles.pastCountPill,
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              styles.dayCount,
+                              past && styles.pastDayCount,
+                            ]}
+                          >
+                            {count} {count === 1 ? "appt" : "appts"}
+                          </Text>
+                        </View>
+                      )}
+                    </Pressable>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        )}
+      </View>
     </View>
   );
 }
 
+function NavigationButton({
+  label,
+  direction,
+  onPress,
+}: {
+  label: string;
+  direction: "back" | "forward";
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      style={({ pressed }) => [
+        styles.navigationButton,
+        pressed && styles.pressed,
+      ]}
+    >
+      <Ionicons
+        name={direction === "back" ? "chevron-back" : "chevron-forward"}
+        size={22}
+        color={brandColors.black}
+      />
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
+  wrapper: {
+    gap: spacing.md,
+  },
   container: {
-    gap: 12,
+    backgroundColor: brandColors.midnightBlue,
+    borderRadius: radii.card,
+    padding: spacing.sm,
+    gap: spacing.md,
+  },
+  darkContainer: {
+    backgroundColor: brandColors.black,
+    borderWidth: 1,
+    borderColor: brandColors.royalBlue,
   },
   filterRow: {
     flexDirection: "row",
-    gap: 8,
+    backgroundColor: brandColors.midnightBlue,
+    borderRadius: radii.card,
+    padding: spacing.sm,
+    gap: spacing.sm,
   },
   filterButton: {
     flex: 1,
-    paddingVertical: 12,
-    paddingHorizontal: 6,
-    borderRadius: 8,
+    minHeight: sizes.minimumTouchTarget,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.xs,
+    borderRadius: radii.input,
     borderWidth: 1,
+    borderColor: brandColors.antiqueWhite,
     alignItems: "center",
+    justifyContent: "center",
   },
   activeFilter: {
-    backgroundColor: "#0D0D5B",
-    borderColor: "#0D0D5B",
+    backgroundColor: brandColors.orange,
+    borderColor: brandColors.orange,
   },
   filterText: {
-    fontSize: 12,
-    fontWeight: "600",
+    ...typography.caption,
+    fontFamily: fontFamilies.medium,
+    color: brandColors.antiqueWhite,
     textAlign: "center",
   },
   activeFilterText: {
-    color: "#FFFFFF",
+    color: brandColors.black,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 4,
+    gap: spacing.sm,
   },
   navigationButton: {
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: 8,
-    paddingVertical: 10,
+    width: sizes.minimumTouchTarget,
+    height: sizes.minimumTouchTarget,
+    borderRadius: radii.input,
+    backgroundColor: brandColors.orange,
+    alignItems: "center",
+    justifyContent: "center",
   },
   monthTitle: {
+    ...typography.sectionHeading,
+    color: brandColors.antiqueWhite,
     flex: 1,
-    fontSize: 18,
-    fontWeight: "bold",
     textAlign: "center",
   },
   weekdayRow: {
@@ -496,114 +573,126 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   weekdayText: {
-    fontSize: 11,
-    fontWeight: "bold",
+    ...typography.caption,
+    fontFamily: fontFamilies.medium,
+    color: brandColors.antiqueWhite,
   },
   calendarGrid: {
     flexDirection: "row",
     flexWrap: "wrap",
   },
-  dayCell: {
+  daySlot: {
     width: "14.2857%",
-    minHeight: 70,
-    padding: 3,
-    borderWidth: StyleSheet.hairlineWidth,
+    padding: 2,
+  },
+  dayCell: {
+    minHeight: 62,
+    paddingVertical: spacing.xs,
+    paddingHorizontal: 1,
+    borderRadius: radii.small,
+    backgroundColor: brandColors.royalBlue,
+    borderWidth: 2,
+    borderColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-  },
-  emptyDayCell: {
-    opacity: 0.3,
+    gap: spacing.xs,
   },
   pastDayCell: {
-    backgroundColor: "#f2f2f2",
+    backgroundColor: brandColors.deepTeal,
   },
   todayCell: {
-    backgroundColor: "#e8f0fe",
-    borderWidth: 2,
-    borderColor: "#2424B0",
+    borderColor: brandColors.yellow,
   },
   dayNumber: {
-    fontSize: 14,
-    fontWeight: "bold",
-  },
-  pastDayNumber: {
-    color: "#777",
+    ...typography.small,
+    fontFamily: fontFamilies.bold,
+    color: brandColors.antiqueWhite,
   },
   todayDayNumber: {
-    color: "#0D0D5B",
-    fontWeight: "900",
+    color: brandColors.yellow,
+  },
+  countPill: {
+    backgroundColor: brandColors.purple,
+    borderRadius: radii.small,
+    paddingHorizontal: 2,
+    paddingVertical: 3,
+    alignSelf: "stretch",
+  },
+  pastCountPill: {
+    backgroundColor: brandColors.antiqueWhite,
   },
   dayCount: {
+    fontFamily: fontFamilies.medium,
     fontSize: 9,
-    fontWeight: "600",
+    color: brandColors.white,
     textAlign: "center",
   },
+  pastDayCount: {
+    color: brandColors.deepTeal,
+  },
   dayView: {
-    gap: 12,
+    gap: spacing.md,
   },
   backButton: {
-    paddingVertical: 8,
-    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-end",
+    minHeight: sizes.minimumTouchTarget,
+    gap: spacing.sm,
   },
   backButtonText: {
-    fontSize: 15,
-    color: "#2424B0",
-    fontWeight: "bold",
+    ...typography.label,
+    color: brandColors.yellow,
   },
   dayTitle: {
+    ...typography.label,
+    color: brandColors.antiqueWhite,
     flex: 1,
-    fontSize: 14,
-    fontWeight: "bold",
     textAlign: "center",
   },
   countHeading: {
-    fontSize: 17,
-    fontWeight: "bold",
+    ...typography.sectionHeading,
+    color: brandColors.antiqueWhite,
   },
   dayAppointment: {
-    borderWidth: 1,
-    borderRadius: 8,
-    padding: 14,
-    gap: 6,
-  },
-  appointmentTime: {
-    fontSize: 16,
-    fontWeight: "bold",
-  },
-  appointmentTitle: {
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  appointmentDetail: {
-    fontSize: 13,
-  },
-  occupiedText: {
-    fontSize: 12,
-    color: "#777",
-  },
-  openText: {
-    fontSize: 12,
-    color: "#2424B0",
-    fontWeight: "600",
-  },
-  mutedText: {
-    fontSize: 12,
-    color: "#777",
+    backgroundColor: brandColors.purple,
+    borderRadius: radii.card,
+    padding: spacing.lg,
+    gap: spacing.sm,
   },
   pastAppointment: {
-    backgroundColor: "#d9d9d9",
-    opacity: 0.75,
+    backgroundColor: brandColors.deepTeal,
+  },
+  appointmentHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  appointmentTime: {
+    ...typography.button,
+    color: brandColors.white,
+    flex: 1,
+  },
+  appointmentDetail: {
+    ...typography.small,
+    color: brandColors.white,
+  },
+  appointmentStatus: {
+    ...typography.caption,
+    fontFamily: fontFamilies.medium,
+    color: brandColors.white,
   },
   pressed: {
-    opacity: 0.6,
+    opacity: 0.75,
   },
   emptyMessage: {
-    paddingVertical: 24,
+    ...typography.small,
+    paddingVertical: spacing.xxl,
     textAlign: "center",
-    color: "#777",
+    color: brandColors.antiqueWhite,
   },
   error: {
-    color: "red",
+    ...typography.small,
+    color: "#FFB4C2",
   },
 });

@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg"
+     width="350"
+     height="250"
+     viewBox="0 0 350 250">
+  <defs>
+    <clipPath id="calrizzler-brand-calendar">
+      <rect width="350" height="250" rx="8"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#calrizzler-brand-calendar)">
+    <rect width="350" height="250" fill="#F5F5F0"/>
+
+    <rect x="0" y="50" width="100" height="100" fill="#FF1493"/>
+    <circle cx="50" cy="100" r="50" fill="#FFD700"/>
+    <path d="M0 100 A50 50 0 0 0 100 100Z" fill="#FF6B1A"/>
+
+    <rect x="150" y="0" width="100" height="50" fill="#2424B0"/>
+    <path d="M150 50 A50 50 0 0 1 250 50Z" fill="#8B00FF"/>
+
+    <rect x="300" y="0" width="50" height="50" fill="#1A4040"/>
+    <circle cx="325" cy="25" r="13" fill="#FFD700"/>
+
+    <rect x="100" y="100" width="100" height="100" fill="#1A4040"/>
+    <path d="M100 100 H200 L100 200Z" fill="#8B00FF"/>
+    <rect x="150" y="150" width="50" height="50" fill="#F5F5F0"/>
+
+    <rect x="250" y="50" width="100" height="100" fill="#FFD700"/>
+    <path d="M250 150 A100 100 0 0 1 350 50 V150Z" fill="#FF1493"/>
+    <path
+      d="M262 115 L278 100 L294 115 L310 100 L326 115 L342 100"
+      stroke="#0D0D5B"
+      stroke-width="5"
+      fill="none"
+    />
+
+    <rect x="0" y="150" width="50" height="100" fill="#2424B0"/>
+    <path d="M0 150 Q50 175 0 200 Q50 225 0 250Z" fill="#FF6B1A"/>
+
+    <rect x="200" y="200" width="100" height="50" fill="#8B00FF"/>
+    <path
+      d="M210 225 Q220 205 230 225 T250 225 T270 225 T290 225"
+      stroke="#FFD700"
+      stroke-width="5"
+      fill="none"
+    />
+
+    <circle cx="325" cy="225" r="19" fill="#FF1493"/>
+
+    <g stroke="#0D0D5B" stroke-width="1.5" opacity="0.9">
+      <path d="M50 0 V250"/>
+      <path d="M100 0 V250"/>
+      <path d="M150 0 V250"/>
+      <path d="M200 0 V250"/>
+      <path d="M250 0 V250"/>
+      <path d="M300 0 V250"/>
+
+      <path d="M0 50 H350"/>
+      <path d="M0 100 H350"/>
+      <path d="M0 150 H350"/>
+      <path d="M0 200 H350"/>
+    </g>
+  </g>
+</svg>
