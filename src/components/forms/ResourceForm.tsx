@@ -51,9 +51,6 @@ export function ResourceForm({
         }
         disabled={isSaving}
       />
-
-
-
     </View>
   );
 }

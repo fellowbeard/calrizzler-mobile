@@ -205,7 +205,7 @@ export default function SearchScreen() {
       <TextInput
         value={search}
         onChangeText={updateSearch}
-        placeholder="Search clients, appointments, services"
+        placeholder="Search by clients or services"
         accessibilityLabel="Universal search"
         autoCapitalize="none"
         autoCorrect={false}
